@@ -6,3 +6,17 @@ preview/
 __pycache__/
 .venv/
 *.sqlite*
+
+# Local sessions, downloads and private exports
+*.db
+*.db-*
+*.bundle
+*.log
+*.pem
+token.txt
+secrets/
+exports/
+ChatExport*/
+Telegram Desktop/
+.vscode/
+*.pyc

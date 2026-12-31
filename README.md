@@ -1,17 +1,10 @@
-# YapWrapped V2.1 • faster private recap browsing
+# YapWrapped V2.2
 
-Create ten 1080 × 1350 cards from new group messages or a single-chat export. See preview/ for a fictional group. No AI key, web server, database or GitHub account required.
+Ten Telegram recap photos from a group or export. Every card shows its position in the header. The awards card shows up to five winners, each with one line explaining the count. Send /awards to see all the results. The award rules and the saved group data format are unchanged. Public award titles and explanations live in awards.py.
 
-## V2.1 update for an existing V2 installation
+## Getting started
 
-1. Stop V2 with Ctrl+C. Keep the same token and use one running process. If you have custom edits, save a backup and merge the changed files.
-2. Copy the contents of this patch into the open folder that contains bot.py. Replace the matching files. Keep your fonts, .venv, group database and other files. No new dependencies or database changes.
-3. Run the following from PowerShell in that folder.
-
-    .\.venv\Scripts\python.exe -m unittest -q
-    .\.venv\Scripts\python.exe bot.py
-
-The tests deliberately simulate API errors. Look for 31 tests and OK. The startup line should say YapWrapped 2.1. Pair again as usual unless OWNER_ID is configured. Sessions from before the restart expire.
+See [VERSION_CONTROL.md](VERSION_CONTROL.md) for installing from the Git bundle, using the V2.1 patch, rollback, private GitHub setup and suggested release gates. For a fresh checkout run Start-Windows.bat. Stop any other instance of the bot first. The offline tests simulate errors deliberately. The final result should be 36 tests and OK. Regenerate the sample images with python bot.py --demo once Python and Pillow are installed.
 
 ### Live check
 
@@ -20,10 +13,6 @@ Send /demo in your paired private chat. Open the first photo and swipe. Telegram
 For the previous single-card default, set $env:YAP_VIEW = "buttons" before launching. Each unseen image will still need one upload in that mode. Use Remove-Item Env:YAP_VIEW in the same terminal to restore the default for the next launch.
 
 Diagnose a slow tap using lines beginning with “Slow Telegram” or “Update failed”. These include the method and elapsed time or error category. An expired callback acknowledgement is nonfatal. A rejected cached photo reference is retried once using local image bytes. Unrecognised errors are not blindly retried. Share only the diagnostic line if needed. Do not share the BotFather token, pairing code or chat exports.
-
-## Original installation notes for a full project
-
-Stop V1 with Ctrl+C. Extract this package to a new folder, keeping your existing copy intact. Run Start-Windows.bat from the new folder and use the same token. Pair again in private. Alternatively, copy all extracted project files into your existing project (preserve .venv and back up any edits first). Run .\.venv\Scripts\python.exe bot.py from that folder. Only run one copy per token.
 
 ## Try a group without exports
 
@@ -77,11 +66,11 @@ The first command writes ten JPEGs to a new local folder. Omit --period for all 
 
 ## Privacy and interpretation
 
-Private mode downloads exports from Telegram into memory. It does not write chats or cards to disk. Aggregate data includes names, common words, a two-word phrase and emoji. /clear removes the session from the bot. Expired sessions are purged on polling. Telegram can retain documents, photos and messages independently. Delete those in Telegram yourself. Local mode writes photos, so keep your output folder private. Never publish a working directory containing exports, tokens or personal cards.
+Private mode downloads exports from Telegram into memory. It does not write chats or cards to disk. Aggregate data includes names, common words, a two- or three-word phrase and emoji. /clear removes the session from the bot. Expired sessions are purged on polling. Telegram can retain documents, photos and messages independently. Delete those in Telegram yourself. Local mode writes photos, so keep your output folder private. Never publish a working directory containing exports, tokens or personal cards.
 
 Only dated messages in the selected export count. Service events are skipped. Some exports have incomplete group history or missing media metadata. Times use the exported wall clock. A streak needs activity on consecutive dates. A double text is a consecutive follow-up within 60 seconds. A restart follows a gap of at least six hours. The median handoff uses sender changes less than six hours apart. Individual rankings need three changes. In group chats this measures pace, not a direct reply. Ties show one winner. Night counts cover midnight to 04:59. The duo counts adjacent messages from different senders within five minutes, not verified replies. The longest chain requires one sender with no intervening messages and gaps of at most 60 seconds. Bot API senders marked is_bot, sender chats and slash commands are ignored in live groups. Exports use bot flags, username and display-name patterns and channel IDs. This can miss bots or skip real people with bot-like names. Set EXCLUDE_IDS to comma-separated Telegram numeric sender IDs to remove missed bots. Check /stats in private for the skipped count.
 
-Catchphrases must appear in at least two messages. Common English filler is filtered and some conversational expressions like “can or not” are allowed. Three-word phrases receive a small ranking bonus. All phrase and habit detection is approximate. Awards compare matching messages as a share of that person's output. The minimum participation threshold scales from 1 to 10 messages with chat size. Each sender and display name can win once. Categories prioritise distinctive habits and may be skipped when the leading sender already won. Up to five titles appear on the card. /awards lists all winners. The numbers printed are matching message counts. Quick draw means taking a turn within 10 seconds. The other trial categories use keywords, emoji and punctuation in signals_v2.py. Emoji detection is approximate. Vocabulary counters cap distinct terms for memory. Name display may truncate, strip emoji or lack glyphs for some scripts. Captions are playful templates, not personal assessments.
+Catchphrases must appear in at least two messages. Common English filler is filtered and some conversational expressions like “can or not” are allowed. Three-word phrases receive a small ranking bonus. All phrase and habit detection is approximate. Awards compare matching messages as a share of that person's output. The minimum participation threshold scales from 1 to 10 messages with chat size. Each sender and display name can win once. Categories prioritise distinctive habits and may be skipped when the leading sender already won. Up to five titles appear on the card. /awards lists all winners. The numbers printed are matching message counts. Already typing means taking a turn within 10 seconds. The other trial categories use keywords, emoji and punctuation in signals_v2.py. Emoji detection is approximate. Vocabulary counters cap distinct terms for memory. Name display may truncate, strip emoji or lack glyphs for some scripts. Captions are playful templates, not personal assessments.
 
 ## Optional always-on hosting
 
