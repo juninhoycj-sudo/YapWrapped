@@ -8,6 +8,7 @@ from pathlib import Path
 from signals_v2 import tags
 from stats import analyse, InputError
 from cards import send_album
+from awards import award_text
 
 SGT=timezone(timedelta(hours=8))
 NOTICE = ("YapWrapped is counting new human messages here. /wrapped gives the group a photo album. "
@@ -124,9 +125,7 @@ class Groups:
             except InputError as e:
                 return say(str(e))
             if cmd=='/awards':
-                results=[f'{title} · {person[:40]} ({n:,})' for title,person,n in stats['awards']]
-                return say('One award each, by share of personal messages. Counts in brackets.\n'+
-                           ('\n'.join(results) or 'No qualifying habits yet.'))
+                return say(award_text(stats))
             with self.db:
                 self.db.execute('UPDATE groups SET last=? WHERE chat=?',(int(time.time()),chat))
             try:

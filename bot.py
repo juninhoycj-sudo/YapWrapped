@@ -13,6 +13,7 @@ from zipfile import ZipFile
 from io import BytesIO
 
 import cards
+from awards import award_text
 from stats import LIMIT, InputError, analyse, demo, period
 from telegram_api import Telegram, APIError
 
@@ -203,9 +204,7 @@ class Bot:
         if action=='stats':
             return self.say(uid,details(s.stats))
         if action=='awards':
-            results=[f'{title} · {person[:40]} ({n:,})' for title,person,n in s.stats['awards']]
-            return self.say(uid,'One title each, by highest share of personal messages. Counts in brackets.\n'+
-                            ('\n'.join(results) or 'No qualifying habits yet.'))
+            return self.say(uid,award_text(s.stats))
         if action=='share':
             return self.api('sendPhoto',chat_id=uid,files={'photo':('summary.jpg','image/jpeg',s.images[9])})
         if action=='save':
@@ -333,7 +332,7 @@ def run():
     albums=os.getenv('YAP_VIEW','album').lower()!='buttons'
     bot=Bot(api,int(owner) if owner else None,pin,Groups(path,me,api),
             albums=albums,ack_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ack'))
-    print('YapWrapped 2.1 -', 'Swipe albums' if albums else 'Button mode',flush=True)
+    print('YapWrapped 2.2 -', 'Swipe albums' if albums else 'Button mode',flush=True)
     print('Open https://t.me/'+username,flush=True)
     if pin:
         print('Send this pairing code to your bot once: '+pin,flush=True)

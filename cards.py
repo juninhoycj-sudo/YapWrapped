@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from stats import EMOJI
+from awards import award_copy
 
 ROOT = Path(__file__).resolve().parent
 INK, PAPER, LIME, MELON, LILAC, SKY, GOLD = '#191424','#fff9e9','#ccfc49','#ff724f','#b79bff','#7de2fa','#ffcd4a'
@@ -45,7 +46,7 @@ def caption(s, i, mode=0, sample=False):
         f"{s['night']:,} messages between midnight and 5 am.",
         'Fixed activity labels only. No chat text saved.' if s['live'] else (f"“{s['phrase']}” appeared in {s['phrase_n']:,} messages." if s['phrase'] else 'No repeated catchphrase stood out.'),
         f"On {s['peak']}, you sent {s['peak_n']:,} messages.",
-        f"One win each. Highest share of personal messages, with {s['threshold']}+ sent.",
+        "One award each, ranked by share of messages. Send /awards for the full list.",
         'Send /share for this photo, /save for the set, or /album to swipe.'
     ]
     if mode==0:
@@ -147,7 +148,8 @@ def render(s, i, sample=False):
         label(104,y,txt,49,870,PAPER)
     burst(d,96,91,38,INK,10)
     label(151,90,'YapWrapped',50,430)
-    label(1013,91,('DEMO   /   ' if sample else '')+s['year'],40,410,right=True)
+    label(824,91,('DEMO  ·  ' if sample else '')+s['year'],38,315,right=True)
+    label(1013,91,f'{i+1}/{len(COLORS)}',40,138,right=True)
     d.line((65,154,1015,154),INK,4)
     total=s['total']
     if i==0:
@@ -219,7 +221,7 @@ def render(s, i, sample=False):
             big(274,'CHAT HABITS',158)
             labels={'Laugh track':'Laughs','Supper planner':'Food mentions','Apology tour':'Apologies',
                     'Singlish MVP':'Singlish','Question machine':'Questions','Hype squad':'Hype',
-                    'On the way':'“On my way”','Plot twist':'Waits & twists','Link dealer':'Links',
+                    'On the way':'“On my way”','Plot twist':'“Wait”, “actually”…','Link dealer':'Links',
                     'Heart supplier':'Hearts','Essayist':'Long texts','Caps lock':'All caps',
                     'Sticker dealer':'Stickers','Voice note DJ':'Voice notes'}
             for j,(title,n) in enumerate(s['spotlight'][:5]):
@@ -255,12 +257,13 @@ def render(s, i, sample=False):
         row(1106,'Messages that day',f"{s['peak_n']:,}")
     elif i==8:
         big(281,'THE AWARDS',162)
-        for j,(title,person,n) in enumerate(s['awards'][:5]):
-            y=459+j*164
-            d.line((65,y-53,1015,y-53),INK,3)
-            label(67,y,title.upper(),33)
-            label(67,y+64,name(person),55,689)
-            label(1010,y+55,f'{n:,}',58,230,right=True)
+        for j,(key,person,n) in enumerate(s['awards'][:5]):
+            title,reason=award_copy(key,n)
+            y=461+j*174
+            d.line((65,y-58,1015,y-58),INK,3)
+            label(67,y,title,56,590)
+            label(1013,y,name(person),52,330,right=True)
+            label(68,y+64,reason,39,944)
         if len(s['awards'])<=2 and s['awards']:
             mascot(im,526,1001,520,LILAC)
         if not s['awards']:
