@@ -1,0 +1,113 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Chatter • Telegram Replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#19172a;background:#171525;font:16px Arial,sans-serif;display:grid;place-items:center;min-height:100svh}
+main{width:min(100%,460px);padding:12px}article{position:relative;isolation:isolate;overflow:hidden;background:#c4fa52;border-radius:30px;padding:26px;min-height:clamp(570px,80svh,750px);display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+header,footer,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header,footer,small{font:bold 12px monospace;letter-spacing:1px;text-transform:uppercase}header b{font:1000 20px Arial;letter-spacing:-1px}
+h1,h2,p{margin:0}h1,h2{font-weight:1000;letter-spacing:-.075em;line-height:.91;font-size:clamp(52px,10vw,76px);overflow-wrap:anywhere}
+h2{font-size:clamp(39px,8vw,56px)}p{line-height:1.4;font-weight:500}section{display:grid;gap:15px}
+button,select{border:0;border-radius:40px;background:#302d41;color:white;padding:14px 18px;font:bold 15px Arial;cursor:pointer}button:hover{filter:brightness(1.25)}button:disabled{opacity:.4}
+select{padding:8px 12px}nav{margin-top:12px}#next,.primary{background:#c4fa52;color:#171525;flex:1}.primary{color:white;background:#171525;padding:18px}#demo{background:transparent;color:inherit;border:2px solid}
+svg{display:block;width:100%;height:clamp(145px,23svh,225px)}.row{padding:12px 0;border-bottom:1px solid #17152555;font-size:19px;font-weight:bold}
+.row span{overflow-wrap:anywhere;min-width:0}.row b{white-space:nowrap}.row small{display:block;margin-bottom:5px}
+.bars{height:145px;display:flex;gap:3px;align-items:end}.bars i{flex:1;background:#19172a;border-radius:7px;min-height:2px}
+.track{display:flex;gap:4px}.track i{height:4px;background:#17152533;flex:1;border-radius:9px}.track i.on{background:#171525}
+[hidden]{display:none!important}details{font-size:14px;line-height:1.5}summary{cursor:pointer;font-weight:bold}#error{color:#931139;font-weight:bold}
+@media print{body,main{display:block;background:white;width:100%;padding:0}nav,select{display:none}article{min-height:90vh;print-color-adjust:exact;break-after:page}}
+</style>
+<main><article id="card"></article><nav hidden><button id="reset">Home</button><button id="prev" aria-label="Previous card">←</button><button id="next">Next →</button><button id="print">Print card</button></nav>
+<input hidden type="file" accept=".json,application/json" id="file"></main>
+<script>
+function recap(data,year='all'){
+  if(!Array.isArray(data?.messages))throw Error('Export one chat in JSON format. Full account archives are not supported.')
+  const rows=[], years=new Set(), people=new Map(),days=new Map(), words=new Map(),emoji=new Map()
+  const bump=(m,k)=>m.set(k,(m.get(k)||0)+1)
+  const top=m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,5)
+  const hours=Array(24).fill(0), weekdays=Array(7).fill(0)
+  const stop=new Set('that this have your with just like what there from when then they about will dont know want some only been very more also really here https http and the you are for can but was not how all its out got now why yes lol'.split(' '))
+  const segmenter=new Intl.Segmenter('en',{granularity:'grapheme'})
+  for(const m of data.messages){
+    if(m?.type!=='message'||typeof m.date!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(m.date))continue
+    const date=m.date.slice(0,10), hour=+m.date.slice(11,13), time=Date.parse(m.date.slice(0,19)+'Z')
+    if(!Number.isFinite(time)||hour>23||new Date(time).toISOString().slice(0,10)!==date)continue
+    years.add(date.slice(0,4))
+    if(year!=='all'&&year!==date.slice(0,4))continue
+    const name=typeof m.from==='string'&&m.from.trim()?m.from.trim().slice(0,60):'Unknown'
+    const id=String(m.from_id||name)
+    if(!people.has(id))people.set(id,{name,n:0,night:0,voice:0,stickers:0,opens:0})
+    const p=people.get(id)
+    p.n++;p.night+=hour<5;p.voice+=m.media_type==='voice_message';p.stickers+=m.media_type==='sticker'
+    rows.push({time,p});bump(days,date);hours[hour]++;weekdays[new Date(time).getUTCDay()]++
+    const txt=(Array.isArray(m.text)?m.text.map(t=>typeof t==='string'?t:typeof t?.text==='string'?t.text:'').join(''):typeof m.text==='string'?m.text:'')
+      .replace(/(?:https?:\/\/|www\.|@)\S+/gi,' ')
+    for(const w of txt.toLowerCase().match(/\p{L}{3,32}/gu)||[])if(!stop.has(w))bump(words,w)
+    for(const e of txt.match(/(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|\uFE0F|\u200D)+/gu)||[])
+      for(const {segment} of segmenter.segment(e))if(/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(segment))bump(emoji,segment)
+  }
+  if(!rows.length)throw Error('No dated messages found for this period. Try another year or a different chat.')
+  rows.sort((a,b)=>a.time-b.time)
+  rows.forEach((r,i)=>{if(i&&r.time-rows[i-1].time>=6*3600000)r.p.opens++})
+  let streak=0,run=0,last
+  const dates=[...days.keys()].sort()
+  for(const d of dates){const t=Date.parse(d);run=t-last===86400000?run+1:1;last=t;streak=Math.max(run,streak)}
+  const list=[...people.values()].sort((a,b)=>b.n-a.n)
+  const awards=[]
+  for(const [key,label] of [['opens','Chat reviver'],['night','Night owl'],['stickers','Sticker dealer'],['voice','Voice note DJ']]){
+    const winner=list.reduce((a,b)=>a[key]>=b[key]?a:b)
+    if(winner[key])awards.push([label,winner.name,winner[key]])
+  }
+  return {year,years:[...years].sort().reverse(),first:dates[0],last:dates.at(-1),total:rows.length,count:list.length,
+    leaders:list.slice(0,5).map(p=>[p.name,p.n]),awards,streak,days:days.size,peak:top(days)[0],
+    hour:hours.indexOf(Math.max(...hours)),hours,weekday:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][weekdays.indexOf(Math.max(...weekdays))],
+    words:top(words),emoji:top(emoji)}
+}
+if(typeof module!=='undefined')module.exports=recap
+
+const saved=null
+const $=s=>document.querySelector(s),card=$('#card'),file=$('#file'),nav=$('nav')
+let data,stats,index=0,sample=false
+const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const num=n=>n.toLocaleString('en-US')
+const art='<svg viewBox="0 0 360 200" aria-hidden="true">'+Array.from({length:14},(_,i)=>'<ellipse cx="180" cy="100" rx="168" ry="52" transform="rotate('+(i-7)*4+' 180 100)" fill="#a690ff" stroke="#19172a" stroke-width="2"/>').join('')+'<g transform="rotate(-12 180 100)"><circle cx="180" cy="100" r="62" fill="#ff764e" stroke="#19172a" stroke-width="4"/><ellipse cx="162" cy="84" rx="6" ry="15"/><ellipse cx="198" cy="84" rx="6" ry="15"/><path d="M147 109 Q180 158 213 109" fill="none" stroke="#19172a" stroke-width="6" stroke-linecap="round"/></g></svg>'
+function home(){
+  data=stats=null;sample=false;nav.hidden=true;file.value='';card.style.background='#c4fa52'
+  card.innerHTML='<header><b>✳ CHATTER</b>Telegram edition</header><h1>Your chat,<br>on replay.</h1>'+art+
+  '<section><p>Who kept the chat alive? Find your biggest day, longest streak and unofficial group awards.</p><button class="primary" id="load">Open Telegram JSON ↗</button><button id="demo">Try a sample chat</button><div id="error" role="alert"></div><details><summary>How do I export my chat?</summary>In Telegram Desktop, open a chat → ⋮ → Export chat history. Deselect media, choose JSON and open result.json here. This page works offline and keeps your file in this tab.</details></section>'
+  $('#load').onclick=()=>file.click()
+  $('#demo').onclick=()=>{sample=true;data={messages:Array.from({length:1437},(_,i)=>({type:'message',date:new Date(Date.UTC(2026,0,1)+i*11600000+Math.floor(i/120)*86400000).toISOString(),from:['Mia','Jay','Mia','Kit','Jay','Sam','Mia'][i%7],media_type:i%13===0?'sticker':i%23===0?'voice_message':'',text:['coffee ☕','HAHAHA 😭','omg 💀','dinner 💜','HAHAHA 😭','dance 🕺'][i%6]}))};show('all')}
+}
+file.onchange=async()=>{if(!file.files.length)return;try{data=JSON.parse(await file.files[0].text());show('all')}catch(e){home();$('#error').textContent=e instanceof SyntaxError?'Choose a valid Telegram JSON file.':e.message}}
+function show(year){stats=recap(data,year);index=0;render()}
+function pages(s){
+  const rows=a=>a.map(([k,v])=>'<div class="row"><span dir="auto">'+safe(k)+'</span><b>'+num(v)+'</b></div>').join('')
+  const hour=String(s.hour).padStart(2,'0')+':00'
+  return [
+  ['#c4fa52','<h1 style="font-size:clamp(34px,10vw,63px)">'+num(s.total)+'</h1><h2>messages.</h2>'+art+'<p>'+num(s.count)+' senders across '+num(s.days)+' active days.</p>',s.first+' — '+s.last],
+  ['#af9bff','<h2>Who held<br>the mic?</h2><section>'+rows(s.leaders)+'</section><p>The top sender wrote '+num(Math.round(100*s.leaders[0][1]/s.total))+'% of all messages.</p>','By message count'],
+  ['#ff9267','<h2>Peak chat<br>energy.</h2><h1>'+hour+'</h1><section><div class="bars">'+s.hours.map((n,i)=>'<i style="height:'+100*n/Math.max(...s.hours)+'%;background:'+(i===s.hour?'#c4fa52':'')+'" title="'+i+'h · '+n+'"></i>').join('')+'</div><footer>00h<span>12h</span>23h</footer></section><p>'+s.weekday+' was the busiest day of the week.</p>','Clock times as exported'],
+  ['#ffafd8','<h2>On a roll.</h2>'+art+'<h1>'+num(s.streak)+' day'+(s.streak===1?'':'s')+'</h1><p>Longest streak of consecutive chat days. Your busiest date was '+s.peak[0]+' with '+num(s.peak[1])+' messages.</p>','At least one message per day'],
+  ['#82dfed','<h2>In your<br>own words.</h2><div>'+ (rows(s.words)||'No qualifying words.')+'</div><h2>'+safe(s.emoji.map(e=>e[0]).join(' '))+'</h2><p>'+(s.emoji.length?'Your top emoji appeared '+num(s.emoji[0][1])+' times.':'No emoji found in message text.')+'</p>','3+ letters · common words filtered'],
+  ['#ffcb54','<h2>The chat<br>awards.</h2><div>'+(s.awards.map(([label,name,n])=>'<div class="row"><span><small>'+label+'</small><bdi>'+safe(name)+'</bdi></span><b>'+num(n)+'</b></div>').join('')||'No qualifying activity yet.')+'</div><p>Revivers break a 6+ hour silence. Night owls post from midnight to 4:59 am. Ties show one winner.</p>','Based on exported messages'],
+  ['#c4fa52','<h2>That was<br>your chat.</h2>'+art+'<div>'+rows([['Messages',s.total],['Active days',s.days],['Best streak (days)',s.streak]])+'</div><p>Peak hour · '+hour+' &nbsp; '+safe(s.emoji[0]?.[0]||'')+'</p>','Screenshot this card to share']
+  ]
+}
+function render(){
+ const all=pages(stats),[bg,body,note]=all[index];nav.hidden=false;card.style.background=bg
+ const picker=data?'<select aria-label="Year" id="year">'+['all',...stats.years].map(y=>'<option value="'+y+'" '+(stats.year===y?'selected':'')+'>'+(y==='all'?'All years':y)+'</option>').join('')+'</select>':safe(stats.year==='all'?'All years':stats.year)
+ card.innerHTML='<section><div class="track">'+all.map((_,i)=>'<i class="'+(i<=index?'on':'')+'"></i>').join('')+'</div><header><b>✳ CHATTER</b>'+(sample?'Demo':'')+picker+'</header></section>'+body+'<footer><span>'+note+'</span><span>'+(index+1)+'/7</span></footer>'
+ if(data)$('#year').onchange=e=>show(e.target.value)
+ $('#prev').disabled=!index;$('#next').textContent=index===6?'Replay ↻':'Next →'
+ $('#reset').textContent=saved?'Restart':'Home'
+}
+$('#reset').onclick=()=>{if(saved){index=0;render()}else home()}
+$('#next').onclick=()=>{index=(index+1)%7;render()}
+$('#prev').onclick=()=>{index=Math.max(0,index-1);render()}
+$('#print').onclick=()=>window.print()
+let startX
+card.ontouchstart=e=>startX=e.touches[0].clientX
+card.ontouchend=e=>{if(stats&&Math.abs(e.changedTouches[0].clientX-startX)>60)$(e.changedTouches[0].clientX>startX?'#prev':'#next').click()}
+document.onkeydown=e=>{if(stats&&e.target.tagName!=='SELECT'&&['ArrowLeft','ArrowRight'].includes(e.key))$(e.key==='ArrowLeft'?'#prev':'#next').click()}
+if(saved){stats=saved;render()}else home()
+</script></html>

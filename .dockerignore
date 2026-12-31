@@ -1,0 +1,11 @@
+*
+!requirements.txt
+!fonts/
+!fonts/*
+!bot.py
+!telegram_api.py
+!cards.py
+!stats.py
+!offline.html
+!signals_v2.py
+!groups.py
