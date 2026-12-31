@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>YapWrapped · Sample recap</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#191424;color:#fff9e9;font:16px system-ui,sans-serif}
+main{width:min(94vw,calc(70svh + 275px),1000px);display:grid;grid-template-columns:232px 1fr;gap:40px;align-items:center;padding:20px 0}
+h1{font-size:30px;margin:0;letter-spacing:-1.5px}
+small{color:#ccfc49;display:block;margin:4px 0 23px}
+button{font:inherit;color:inherit;background:transparent;border:0;border-radius:12px;padding:10px 13px;cursor:pointer;text-align:left}
+button:focus-visible{outline:3px solid #7de2fa}
+button:hover{background:#393346}
+button[aria-current=true]{background:#ccfc49;color:#191424;font-weight:700}
+nav{display:grid;gap:3px}
+nav span{font-variant-numeric:tabular-nums;margin-right:14px;font-size:13px;opacity:.72}
+#deck{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:23px;overscroll-behavior-x:contain}
+#deck img{width:100%;flex:none;aspect-ratio:4/5;scroll-snap-align:center;scroll-snap-stop:always}
+footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:14px;font-size:15px}
+footer button{background:#302b3e;padding:12px 19px;font-weight:bold}
+#next{background:#ccfc49;color:#191424}
+section{min-width:0}
+@media(max-width:730px),(max-height:595px){
+main{display:block;width:min(92vw,62svh)}
+nav{display:none}
+aside{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 15px}
+h1{font-size:22px}
+small{margin:0;font-size:12px}
+footer{font-size:14px}footer button{padding:11px 15px}
+}
+</style>
+<main>
+<aside><h1>✳ YapWrapped</h1><small>Fictional chat · 2026</small><nav aria-label="Cards"></nav></aside>
+<section>
+<div id="deck" tabindex="0" aria-label="Swipe through the sample recap"><!--SAMPLE_PHOTOS--></div>
+<footer><button id="back">‹ Back</button><strong aria-live="polite"></strong><button id="next">Next ›</button></footer>
+</section>
+</main>
+<script>
+const deck=document.querySelector('#deck'),nav=document.querySelector('nav')
+const titles=['Messages','Mic check','Chat pace','In a row','Longest pause','Peak hour','On repeat','Streak','Awards','Summary']
+let index=0
+function go(i){
+  const target=(i+titles.length)%titles.length
+  deck.scrollLeft=target*deck.clientWidth
+  select(target)
+}
+function select(i){
+  index=i
+  for(const [j,button] of [...nav.children].entries())button.setAttribute('aria-current',String(j===i))
+  document.querySelector('strong').textContent=titles[i]
+  document.querySelector('#next').textContent=i===9?'Replay ↻':'Next ›'
+}
+titles.forEach((title,i)=>{
+  const button=document.createElement('button')
+  button.innerHTML='<span>'+String(i+1).padStart(2,'0')+'</span>'+title
+  button.onclick=()=>go(i)
+  nav.append(button)
+  deck.children[i].alt='Sample card '+(i+1)+' of 10, '+title
+})
+document.querySelector('#back').onclick=()=>go(index-1)
+document.querySelector('#next').onclick=()=>go(index+1)
+document.onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault()
+    go(index+(e.key==='ArrowLeft'?-1:1))
+  }
+}
+deck.onscroll=()=>select(Math.round(deck.scrollLeft/deck.clientWidth))
+select(0)
+</script>
+</html>
