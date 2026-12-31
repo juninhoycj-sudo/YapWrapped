@@ -2,12 +2,14 @@
 import io
 import math
 import zipfile
+from html import escape
 from threading import local
 from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from yapwrapped.stats import EMOJI
 from yapwrapped.awards import CARD_SIZE, award_copy, award_text
+from yapwrapped.telegram_api import APIError
 
 ROOT = Path(__file__).resolve().parent
 INK, PAPER, LIME, MELON, LILAC, SKY, GOLD = '#191424','#fff9e9','#ccfc49','#ff724f','#b79bff','#7de2fa','#ffcd4a'
@@ -47,7 +49,7 @@ def caption(s, i, mode=0, sample=False):
         f"{s['night']:,} messages between midnight and 5 am.",
         'Fixed activity labels only. No chat text saved.' if s['live'] else (f"“{s['phrase']}” appeared in {s['phrase_n']:,} messages." if s['phrase'] else 'No repeated catchphrase stood out.'),
         f"On {s['peak']}, you sent {s['peak_n']:,} messages.",
-        "One award per person. Use /awards for the counts and reasons.",
+        "One award per person, with the numbers behind it.",
         'Send /share for this photo, /save for the set, or /album to swipe.'
     ]
     if mode==0:
@@ -59,27 +61,103 @@ def caption(s, i, mode=0, sample=False):
     return (('DEMO · ' if sample else '')+hook+' '+lines[i]).strip()
 
 
+# Keep indices 0-9 stable for /share and cached Telegram photos.
+MAX_PHOTO_PAGES = 10
+
+
+def award_pages(s):
+    return max(1, math.ceil(len(s['awards']) / CARD_SIZE))
+
+
+def award_index(page):
+    return 9 + page if page else 8
+
+
+def photo_order(s):
+    return [*range(8), *(award_index(p) for p in range(min(MAX_PHOTO_PAGES, award_pages(s)))), 9]
+
+
+def photo(s, index, sample):
+    if index < 10:
+        return render(s, index, sample)
+    return render(s, 8, sample, award_page=index-9)
+
+
+def prepare_images(s, sample=False):
+    return {i: photo(s, i, sample) for i in photo_order(s)}
+
+
+def full_awards(s):
+    """Printable cards for large rosters without hundreds of Telegram uploads."""
+    html = ["""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>YapWrapped · Awards</title>
+<style>
+body{background:#191424;color:#191424;font:17px system-ui;margin:0 auto;max-width:520px}
+section{background:#ffcd4a;border-radius:24px;padding:22px;margin:14px;break-inside:avoid}
+header{display:flex;justify-content:space-between;font-weight:bold;margin-bottom:16px}
+article{background:#fff9e9;padding:16px;border-bottom:1px solid #ded7c9;overflow-wrap:anywhere}
+article:first-of-type{border-radius:16px 16px 0 0}article:last-child{border-radius:0 0 16px 16px}
+bdi{font-size:1.4em;font-weight:800;display:block}strong{display:block;margin:3px 0}
+@media print{section{break-after:page;print-color-adjust:exact}}
+</style>"""]
+    pages = award_pages(s)
+    for page in range(pages):
+        html.append(f'<section><header>✳ YapWrapped Awards <span>{page+1}/{pages}</span></header>')
+        for key, person, n in s['awards'][page*CARD_SIZE:(page+1)*CARD_SIZE]:
+            title, reason = award_copy(key, n)
+            html.append(f'<article><bdi>{escape(person)}</bdi><strong>{escape(title)}</strong>'
+                        f'{escape(reason)}</article>')
+        html.append('</section>')
+    return ''.join(html).encode('utf8')
+
+
 def send_album(api,chat,s,sample=False,mode=0,images=None,ids=None):
-    media=[]
-    files={}
-    for i in range(10):
-        key=f'card{i}'
-        ref=(ids or {}).get(i)
-        if not ref:
-            files[key]=(key+'.jpg','image/jpeg',images[i] if images else render(s,i,sample))
-        item=dict(type='photo',media=ref or 'attach://'+key)
-        if not s['live']:
-            item['caption']=caption(s,i,mode,sample) if i!=9 else 'Use /share for the summary or /save for all ten originals.'
-        media.append(item)
-    label='Observed messages · SGT' if s['live'] else 'Chat export'
-    if sample:
-        label='Fictional chat'
-    media[0]['caption']=f"YapWrapped • {s['first']} – {s['last']}\n{label}. Open the first photo and swipe."
-    if s['live']:
-        media[0]['caption'] += '\nUse /awards for everyone and their counts.'
-    else:
-        media[0]['caption']+='\n'+caption(s,0,mode,sample)+'\n/cards for buttons'
-    return api('sendMediaGroup',chat_id=chat,media=media,files=files or None)
+    order = photo_order(s)
+    # Telegram accepts 2–10 items per album. Keep the awards together when possible.
+    cut = max(8, len(order) - 10)
+    batches = [order] if len(order) == 10 else [order[:cut], order[cut:]]
+    label = 'Fictional chat' if sample else 'Observed messages · SGT' if s['live'] else 'Chat export'
+    results = {}
+    for part, indices in enumerate(batches):
+        for attempt in range(2):
+            media, files = [], {}
+            for i in indices:
+                key = f'card{i}'
+                ref = (ids or {}).get(i)
+                if not ref:
+                    data = images[i] if images is not None else photo(s, i, sample)
+                    files[key] = (key+'.jpg', 'image/jpeg', data)
+                item = dict(type='photo', media=ref or 'attach://'+key)
+                if not s['live']:
+                    item['caption'] = caption(s, 8 if i >= 10 else i, mode, sample)
+                media.append(item)
+            if part == 0:
+                media[0]['caption'] = f"YapWrapped • {s['first']} – {s['last']}\n{label}. Open the first photo and swipe."
+                if len(batches) > 1:
+                    media[0]['caption'] += '\nMore cards follow in a second album.'
+                if not s['live']:
+                    media[0]['caption'] += '\n'+caption(s,0,mode,sample)+'\n/cards for buttons'
+            else:
+                media[0]['caption'] = 'YapWrapped • Awards and summary'
+            try:
+                result = api('sendMediaGroup', chat_id=chat, media=media, files=files or None)
+            except APIError as error:
+                # Retry only this batch so earlier photos are never sent twice.
+                if (attempt or len(files) == len(indices) or error.code != 400
+                        or error.reason != 'invalid photo reference'):
+                    raise
+                for i in indices:
+                    ids.pop(i, None)
+                continue
+            if isinstance(result, list) and len(result) == len(indices):
+                results.update(zip(indices, result))
+            break
+    if award_pages(s) > MAX_PHOTO_PAGES:
+        api('sendDocument', chat_id=chat, caption='All awards and stats. Open the file in a browser.',
+            files={'document': ('YapWrapped-Awards.html', 'text/html', full_awards(s))})
+    return results
 
 
 _fonts = local()
@@ -161,7 +239,13 @@ def render(s, i, sample=False, *, award_page=0):
     burst(d,96,91,38,INK,10)
     label(151,90,'YapWrapped',50,430)
     label(824,91,('DEMO  ·  ' if sample else '')+s['year'],38,315,right=True)
-    label(1013,91,f'{i+1}/{len(COLORS)}',40,138,right=True)
+    pages = award_pages(s)
+    sheets = min(pages, MAX_PHOTO_PAGES)
+    number = i + 1 + (award_page if i == 8 else sheets - 1 if i == 9 else 0)
+    position = f'{number}/{9+sheets}'
+    if i == 8 and pages > MAX_PHOTO_PAGES:
+        position = f'A{award_page+1}/{pages}'
+    label(1013,91,position,40,158,right=True)
     d.line((65,154,1015,154),INK,4)
     total=s['total']
     if i==0:
@@ -270,27 +354,24 @@ def render(s, i, sample=False, *, award_page=0):
     elif i==8:
         start = award_page * CARD_SIZE
         awards = s['awards'][start:start + CARD_SIZE]
-        count = len(s['awards'])
-        big(292, 'AWARDS', 176)
-        mascot(im, 859, 293, 360, LILAC, 12)
-        height = 188
-        bottom = 434 + height * len(awards)
-        d.rounded_rectangle((65, 434, 1015, bottom), 48, PAPER)
+        big(270, 'AWARDS', 151)
+        mascot(im, 878, 270, 300, LILAC, 12)
+        height = 222
+        top = 388
+        bottom = top + height * len(awards)
+        d.rounded_rectangle((65, top, 1015, bottom), 48, PAPER)
         for j, (key, person, n) in enumerate(awards):
-            y = 434 + j * height
+            y = top + j * height
             if j:
                 d.line((103, y, 977, y), '#ded7c9', 3)
-            burst(d, 151, y + 94, 55, (MELON, LILAC, SKY, LIME)[j], 10)
-            d.ellipse((140, y + 83, 162, y + 105), INK)
-            label(239, y + 63, name(person), 62, 726)
-            label(240, y + 130, award_copy(key, n)[0], 43, 727, '#554b60')
+            burst(d, 150, y + 108, 53, (MELON, LILAC, SKY, LIME)[j], 10)
+            d.ellipse((140, y + 98, 160, y + 118), INK)
+            label(232, y + 53, name(person), 57, 743)
+            title, reason = award_copy(key, n)
+            label(233, y + 116, title, 44, 742)
+            label(233, y + 171, reason, 37, 742, '#554b60')
         if len(awards) <= 2:
-            mascot(im, 540, (bottom + 1215)//2, 445, MELON)
-        if count > CARD_SIZE:
-            label(67, 1262, f'{start+1}–{start+len(awards)} of {count:,}', 38, 340)
-            label(1013, 1262, 'Full list  /awards', 38, 590, right=True)
-        else:
-            label(67, 1262, 'Why they won  /awards', 38)
+            mascot(im, 540, (bottom + 1260)//2, 460, MELON)
     elif i==9:
         big(260,'OUR CHAT',142)
         big(397,'IN NUMBERS',142)
@@ -309,10 +390,12 @@ def album(s,sample=False,images=None):
     with zipfile.ZipFile(out,'w') as z:
         for i in range(10):
             z.writestr(f'YapWrapped-{i+1:02}.jpg',images[i] if images else render(s,i,sample))
-        # Keep work bounded for very large groups. The text roll always covers everyone.
         if len(s['awards']) > CARD_SIZE:
             z.writestr('Awards/all-awards.txt', award_text(s))
-            for start in range(CARD_SIZE, min(40, len(s['awards'])), CARD_SIZE):
-                page = start // CARD_SIZE
-                z.writestr(f'Awards/awards-{page+1:02}.jpg', render(s,8,sample,award_page=page))
+            for page in range(1, min(MAX_PHOTO_PAGES, award_pages(s))):
+                i = award_index(page)
+                data = images[i] if images is not None else photo(s, i, sample)
+                z.writestr(f'Awards/awards-{page+1:02}.jpg', data)
+            if award_pages(s) > MAX_PHOTO_PAGES:
+                z.writestr('Awards/all-awards.html', full_awards(s))
     return out.getvalue()

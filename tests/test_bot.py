@@ -5,9 +5,9 @@ import zipfile
 from unittest.mock import patch
 from PIL import Image
 from bot import Bot
-from cards import render, caption, MODES
-from stats import analyse, InputError, LIMIT
-from telegram_api import Telegram
+from yapwrapped.cards import render, caption, MODES
+from yapwrapped.stats import analyse, InputError, LIMIT
+from yapwrapped.telegram_api import Telegram
 
 
 def msg(d, name, text=''):

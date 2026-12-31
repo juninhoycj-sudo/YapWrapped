@@ -7,10 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
-from groups import Groups
+from yapwrapped.groups import Groups
 from bot import Bot
-from stats import analyse
-from test_bot import Fake, msg
+from yapwrapped.stats import analyse
+from tests.test_bot import Fake, msg
 
 
 class Features(unittest.TestCase):
@@ -51,7 +51,7 @@ class Features(unittest.TestCase):
         b.handle({'message':dict(msg,text='/demo')})
         grid=api.calls[-1][1]['reply_markup']['inline_keyboard']
         self.assertEqual([len(row) for row in grid],[2])
-        with patch('cards.render',side_effect=AssertionError):
+        with patch('yapwrapped.cards.render',side_effect=AssertionError):
             for i in [1,0]:
                 b.handle({'callback_query':{'message':msg,'from':msg['from'],'id':'q',
                     'data':f'{b.sessions[1].key}:{b.sessions[1].revision}:{i}'}})
@@ -137,6 +137,6 @@ class Tracking(unittest.TestCase):
     def test_retention(self):
         self.send('/track')
         self.send('today')
-        with patch('groups.time.time',return_value=time.time()+367*86400):
+        with patch('yapwrapped.groups.time.time',return_value=time.time()+367*86400):
             self.g.sweep()
         self.assertFalse(self.g.dataset(-100)['messages'])

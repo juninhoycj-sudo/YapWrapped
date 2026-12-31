@@ -8,7 +8,7 @@ from pathlib import Path
 
 from yapwrapped.signals_v2 import tags
 from yapwrapped.stats import analyse
-from yapwrapped.cards import render, send_album
+from yapwrapped.cards import prepare_images, send_album
 from yapwrapped.awards import award_request, award_text
 from yapwrapped.jobs import RecapQueue
 
@@ -144,7 +144,7 @@ class Groups:
                 stats = analyse(data, cap, live=True)
                 if cmd == '/awards':
                     return award_text(stats, page, cap)
-                return stats, {i: render(stats, i) for i in range(10)}
+                return stats, prepare_images(stats)
 
             def deliver(result):
                 if cmd == '/awards':

@@ -1,79 +1,58 @@
-# YapWrapped V2.2
+# YapWrapped
 
-Ten Telegram recap photos from a group or export. Every card shows its position in the header. The awards card shows up to five winners, each with one line explaining the count. Send /awards to see all the results. The award rules and the saved group data format are unchanged. Public award titles and explanations live in awards.py.
+Turn a Telegram conversation into ten swipeable cards. Start with the fictional chat, or use an export with everyone’s permission.
 
-## Getting started
+| I want to… | Open or run |
+| --- | --- |
+| View the ten demo cards | [YapWrapped-Demo.html](preview/YapWrapped-Demo.html) in your browser. Generate it with `python bot.py --demo` on a fresh checkout. |
+| Start the bot on Windows | [Start-Windows.bat](Start-Windows.bat) |
+| Run while my PC is off | [Connect GitHub to Railway](docs/RAILWAY.md) |
+| Invite a friend | [Friend testing guide](docs/FRIENDS.md) |
+| Try a JSON file without uploading | [Offline browser tool](yapwrapped/offline.html) for seven cards, or the local Python command below for ten |
+| Run a group pilot | [Group setup and privacy](docs/GROUPS.md) |
+| Work on the bot | [Development and release notes](docs/VERSION_CONTROL.md) |
 
-See [VERSION_CONTROL.md](VERSION_CONTROL.md) for installing from the Git bundle, using the V2.1 patch, rollback, private GitHub setup and suggested release gates. For a fresh checkout run Start-Windows.bat. Stop any other instance of the bot first. The offline tests simulate errors deliberately. The final result should be 36 tests and OK. Regenerate the sample images with python bot.py --demo once Python and Pillow are installed.
+## Start the bot
 
-### Live check
+1. Install Python 3.12. Get your bot token from [BotFather](https://t.me/BotFather). Keep it private.
+2. Double-click **Start-Windows.bat**. It installs Pillow when needed. Paste the token at the hidden terminal prompt. Keep the window open.
+3. Open the bot link shown in the terminal. Send your own bot the short pairing code printed there. Only send the pairing code in Telegram.
+4. Send `/demo`. Swipe through the album or send `/cards` for buttons. Use `/invite` to invite one friend. Stop polling with Ctrl+C.
 
-Send /demo in your paired private chat. Open the first photo and swipe. Telegram receives all ten together. The initial upload can take longer than sending one card. The bot does no extra work per swipe. Telegram still needs to download the images. Use /cards for the original Back and Next interface. After a successful album the buttons reuse Telegram photo IDs. Try Next, Back and two quick taps. /album re-sends the current album. Switch styles with /settings. The new style appears on the interactive card and future recaps. Existing albums stay as originally sent.
+On macOS or Linux run `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt` and `.venv/bin/python bot.py`. Only one process should poll a token.
 
-For the previous single-card default, set $env:YAP_VIEW = "buttons" before launching. Each unseen image will still need one upload in that mode. Use Remove-Item Env:YAP_VIEW in the same terminal to restore the default for the next launch.
+## Use an export
 
-Diagnose a slow tap using lines beginning with “Slow Telegram” or “Update failed”. These include the method and elapsed time or error category. An expired callback acknowledgement is nonfatal. A rejected cached photo reference is retried once using local image bytes. Unrecognised errors are not blindly retried. Share only the diagnostic line if needed. Do not share the BotFather token, pairing code or chat exports.
+In Telegram Desktop, open one chat, select **Export chat history**, deselect media and choose JSON. Only process chats you have permission to use. Account-wide archives are unsupported.
 
-## Try a group without exports
+- **Telegram** — Send `result.json` privately to the bot, up to 19 MB. Leave the caption empty for all dates, use a year like `2026`, or enter two inclusive dates like `2026-01-01 2026-06-30`. Telegram and the bot host handle the file.
+- **Local** — Run `python bot.py --local "/path/to/result.json" --period 2026`. Omit `--period` for the whole chat. Results go in a new private `local-*` folder. No token is needed. On Windows substitute `.\.venv\Scripts\python.exe` for `python`.
 
-1. Start in a small test group with people who agree. The bot owner operates the database. Anyone who can invite this bot and administer their own group can enable it there. Use a dedicated test bot. Direct messages are still restricted to the paired owner.
-2. Add the bot. To receive ordinary messages either make it a group admin with minimal permissions or use /setprivacy in @BotFather, choose the bot, disable Group Privacy, then remove and re-add the bot and restart the process. The latter setting affects every group using that bot. Changing permissions can affect coverage. Do not remove and re-add a bot with existing data you wish to keep.
-3. A non-anonymous group admin sends /track. If Telegram does not route a command, use /track@YourBotUsername. A visible notice confirms activation. The bot cannot fetch older history via the Bot API.
-4. Send a few ordinary messages from two accounts. Try “supper tonight?”, “otw”, “paiseh lah”, “HAHAHA” and a sticker. /status should show the number of new messages without commands or bot replies. Restart the bot and verify /status still reports the same count.
-5. Anyone in the group can send /wrapped to receive a ten-photo album. Tap a photo and swipe. /wrapped 2026 or /wrapped 2026-01-01 2026-06-30 filters the observed period. One album per 90 seconds per group. /awards lists the winners. Time zone is Singapore (UTC+8).
-6. An admin sends /stop to delete that group's local records and stop tracking. It does not remove already delivered images. Group removal also clears local data when the bot receives the removal event. If a group migrates to a supergroup, start again with /track.
+## Find your award
 
-### Group storage and limits
+Every person with a dated message in the selected period gets one award. The bot prioritizes distinctive habits, then uses participation when no habit matches. Similar senders can share a title. People with identical names get numbered labels when their IDs differ. Without IDs, matching names are counted together.
 
-Tracking starts with /track. Keep the bot running to avoid gaps. Telegram retains undelivered updates for at most 24 hours. Deleted or edited messages are not reconciled. Plain SQLite storage is in ~/.yapwrapped/groups.sqlite3 by default. Override the file path with YAP_DB. Restrict access to the host account. Each counted message stores group, message and sender IDs, time, display name, length, media type, reply and forward flags and fixed signal labels. These labels can reveal habits. No message text, exact emoji or attachments are saved. The live card therefore shows habit counts instead of quoted phrases. The bot purges events older than 366 days at startup and approximately hourly while running. Delete inactive data with /stop. For very large groups, recaps load stored metadata into memory.
+Awards start on card 9. Each card shows up to four people, their titles and the counts behind them. Larger recaps automatically arrive in two albums. For groups over 40, the bot also sends a printable HTML file with everyone’s award. In button mode, **More awards** takes you through all pages. No command is needed to see your stats.
 
-## Start on Windows
+For a text copy, `/awards` lists 16 people at a time. Continue with `/awards page 2`. Groups can include the period, for example `/awards 2026 page 2`.
 
-1. Install [Python 3.12](https://www.python.org/downloads/) with its launcher. Extract the entire ZIP first.
-2. In Telegram, open [@BotFather](https://t.me/BotFather), send /newbot and follow the prompts. Pick a display name and a unique username ending in bot. Keep the token private.
-3. Double-click Start-Windows.bat. It creates an isolated Python environment and installs Pillow. Paste the token at the hidden prompt and press Enter. It is normal to see no characters while pasting.
-4. Open the bot link in the terminal. Tap Start. Send only the short one-time pairing code printed in the terminal to your own bot. Keep it private. Never send your BotFather token as a Telegram message.
-5. Send /demo. Open the first album image and swipe, or use /cards for buttons. /settings changes captions, /stats gives more details, /save returns a ZIP and /share returns a separate summary photo without names or phrases. You decide whether to forward it.
-6. Keep the terminal open. Ctrl+C stops polling. Pair again after restarting unless OWNER_ID is configured.
+Live tracking skips bot accounts, sender chats and commands. Exports use flags, channel IDs, usernames and name patterns. Missing metadata can let bots through or hide bot-like human names. In Python, set `EXCLUDE_IDS` to comma-separated sender IDs to omit missed accounts. Check `/stats` for skipped messages. The standalone browser tool uses fewer habits and has its own awards.
 
-## Start on macOS or Linux
+## Private commands
 
-From this extracted folder, with Python 3.12 available, run
+| Command | Result |
+| --- | --- |
+| `/demo`, `/export`, `/offline` | Sample recap, export instructions, browser tool |
+| `/album`, `/cards`, `/settings` | Swipe, navigate with buttons, change caption style |
+| `/awards`, `/stats` | Award evidence and additional statistics |
+| `/share` | Summary image without names or chat words |
+| `/save` | Ten JPEGs. For more than four people, also a complete text list and extra award images through person 40. Local Python exports use the same layout. |
+| `/clear`, `/privacy`, `/leave` | Clear a recap, read data handling details, or leave the beta |
 
-    python3 -m venv .venv
-    .venv/bin/python -m pip install -r requirements.txt
-    .venv/bin/python bot.py
+Private recaps and images stay in memory for 30 minutes or until replaced, cleared or restarted. In-progress work may finish after cancellation, but its result is discarded. Telegram copies and locally generated files must be deleted separately. Review images before forwarding. Only the fictional demo is designed for unrestricted sharing.
 
-Follow steps 2, 4 and 5 above. Paste the token into the terminal prompt when asked.
+## Project folders
 
-## Your real recap
-
-Export from one private chat or group in Telegram Desktop via ⋮ → Export chat history. Deselect all media and choose machine-readable JSON. Check the date range. Never upload an account-wide export. Only process conversations you have permission to analyse.
-
-Send result.json as a document to your paired bot in a private chat. The bot accepts up to 19,000,000 bytes. Leave the caption blank for all dates, add a year such as 2026, or enter two inclusive dates such as 2026-01-01 2026-06-30. For larger exports use local mode with enough RAM or export a shorter range.
-
-Private commands include /cards, /album, /share, /save, /awards, /stats, /start, /help, /demo, /wrapped, /export, /settings, /privacy, /clear and /offline. Five styles affect Telegram captions only. The images and statistics are identical across styles. The latest recap remains interactive for 30 minutes. A newer upload or demo replaces it.
-
-## Keep the export local
-
-With the Python environment active, run the following from this folder. On Windows you can replace python with .venv\Scripts\python.exe, on macOS or Linux with .venv/bin/python.
-
-    python bot.py --local "/path/to/result.json" --period 2026
-    python bot.py --demo
-    python -m unittest -v
-
-The first command writes ten JPEGs to a new local folder. Omit --period for all dates. No token or Telegram connection is needed. The second regenerates the fictional preview. The third runs offline tests. Alternatively, open offline.html for the original seven-card Chatter browser tool without installing anything.
-
-## Privacy and interpretation
-
-Private mode downloads exports from Telegram into memory. It does not write chats or cards to disk. Aggregate data includes names, common words, a two- or three-word phrase and emoji. /clear removes the session from the bot. Expired sessions are purged on polling. Telegram can retain documents, photos and messages independently. Delete those in Telegram yourself. Local mode writes photos, so keep your output folder private. Never publish a working directory containing exports, tokens or personal cards.
-
-Only dated messages in the selected export count. Service events are skipped. Some exports have incomplete group history or missing media metadata. Times use the exported wall clock. A streak needs activity on consecutive dates. A double text is a consecutive follow-up within 60 seconds. A restart follows a gap of at least six hours. The median handoff uses sender changes less than six hours apart. Individual rankings need three changes. In group chats this measures pace, not a direct reply. Ties show one winner. Night counts cover midnight to 04:59. The duo counts adjacent messages from different senders within five minutes, not verified replies. The longest chain requires one sender with no intervening messages and gaps of at most 60 seconds. Bot API senders marked is_bot, sender chats and slash commands are ignored in live groups. Exports use bot flags, username and display-name patterns and channel IDs. This can miss bots or skip real people with bot-like names. Set EXCLUDE_IDS to comma-separated Telegram numeric sender IDs to remove missed bots. Check /stats in private for the skipped count.
-
-Catchphrases must appear in at least two messages. Common English filler is filtered and some conversational expressions like “can or not” are allowed. Three-word phrases receive a small ranking bonus. All phrase and habit detection is approximate. Awards compare matching messages as a share of that person's output. The minimum participation threshold scales from 1 to 10 messages with chat size. Each sender and display name can win once. Categories prioritise distinctive habits and may be skipped when the leading sender already won. Up to five titles appear on the card. /awards lists all winners. The numbers printed are matching message counts. Already typing means taking a turn within 10 seconds. The other trial categories use keywords, emoji and punctuation in signals_v2.py. Emoji detection is approximate. Vocabulary counters cap distinct terms for memory. Name display may truncate, strip emoji or lack glyphs for some scripts. Captions are playful templates, not personal assessments.
-
-## Optional always-on hosting
-
-Run the included Dockerfile as a single background worker with outbound HTTPS. Set TELEGRAM_BOT_TOKEN and OWNER_ID as host secrets. The numeric owner ID appears in the terminal after local pairing. Stop the local bot before starting another instance. No port is required. Use a dedicated bot without an active webhook. Mount persistent storage at /data with write access for UID 10001 to preserve group records across redeployments. Without it, the database may disappear after a deploy. Private recaps are held in memory only. This is for small trusted groups. It is not load-tested for public use.
-
-The transport uses the [Telegram Bot API](https://core.telegram.org/bots/api). See the [export schema](https://core.telegram.org/import-export). The fonts directory includes Space Grotesk, Barlow Condensed and Noto Color Emoji with their licenses.
+- **yapwrapped/** contains the bot’s analysis, rendering, group storage, worker queue, Telegram transport, browser tool and fonts with their licenses. **bot.py** starts the app.
+- **docs/** contains the operating guides and next steps. **tests/** contains offline tests and the benchmark.
+- **preview/** contains the generated fictional demo. **.archive/** is a local backup of the previous checkout, bundle, beta changes and previews. It stays outside Git and Docker. Work from the top-level folder that contains this README.

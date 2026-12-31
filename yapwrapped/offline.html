@@ -102,6 +102,14 @@ function home(){
 }
 file.onchange=async()=>{if(!file.files.length)return;try{data=JSON.parse(await file.files[0].text());show('all')}catch(e){home();$('#error').textContent=e instanceof SyntaxError?'Choose a valid Telegram JSON file.':e.message}}
 function show(year){stats=recap(data,year);index=awardPage=0;render()}
+function evidence(label,n){
+  const descriptions={
+    'Chat reviver':'return after 6+ hours','Night owl':'message between midnight and 5 am',
+    'Sticker dealer':'sticker sent','Voice note DJ':'voice note sent'
+  }
+  const unit=descriptions[label]||'message sent'
+  return num(n)+' '+(n===1?unit:unit.replace(/^voice note|^\w+/,word=>word+'s'))
+}
 function pages(s){
   const rows=a=>a.map(([k,v])=>'<div class="row"><span dir="auto">'+safe(k)+'</span><b>'+num(v)+'</b></div>').join('')
   const hour=String(s.hour).padStart(2,'0')+':00'
@@ -111,7 +119,7 @@ function pages(s){
   ['#ff9267','<h2>Peak chat<br>energy.</h2><h1>'+hour+'</h1><section><div class="bars">'+s.hours.map((n,i)=>'<i style="height:'+100*n/Math.max(...s.hours)+'%;background:'+(i===s.hour?'#c4fa52':'')+'" title="'+i+'h · '+n+'"></i>').join('')+'</div><footer>00h<span>12h</span>23h</footer></section><p>'+s.weekday+' was the busiest day of the week.</p>','Clock times as exported'],
   ['#ffafd8','<h2>On a roll.</h2>'+art+'<h1>'+num(s.streak)+' day'+(s.streak===1?'':'s')+'</h1><p>Longest streak of consecutive chat days. Your busiest date was '+s.peak[0]+' with '+num(s.peak[1])+' messages.</p>','At least one message per day'],
   ['#82dfed','<h2>In your<br>own words.</h2><div>'+ (rows(s.words)||'No qualifying words.')+'</div><h2>'+safe(s.emoji.map(e=>e[0]).join(' '))+'</h2><p>'+(s.emoji.length?'Your top emoji appeared '+num(s.emoji[0][1])+' times.':'No emoji found in message text.')+'</p>','3+ letters · common words filtered'],
-  ['#ffcb54','<h2>Chat awards.</h2><div>'+s.awards.slice(awardPage*4,awardPage*4+4).map(([label,name])=>'<div class="row"><span><bdi>'+safe(name)+'</bdi><small style="margin-top:6px">'+label+'</small></span></div>').join('')+'</div>'+
+  ['#ffcb54','<h2>Chat awards.</h2><div>'+s.awards.slice(awardPage*4,awardPage*4+4).map(([label,name,n])=>'<div class="row"><span><bdi>'+safe(name)+'</bdi><small style="margin-top:6px">'+label+'</small><span style="font:16px Arial">'+evidence(label,n)+'</span></span></div>').join('')+'</div>'+
     (s.count>4?'<nav aria-label="Award pages"><button id="earlier">‹</button><b>'+(awardPage+1)+' / '+Math.ceil(s.count/4)+'</b><button id="later">›</button></nav>':''),'One award per person'],
   ['#c4fa52','<h2>That was<br>your chat.</h2>'+art+'<div>'+rows([['Messages',s.total],['Active days',s.days],['Best streak (days)',s.streak]])+'</div><p>Peak hour · '+hour+' &nbsp; '+safe(s.emoji[0]?.[0]||'')+'</p>','Screenshot this card to share']
   ]

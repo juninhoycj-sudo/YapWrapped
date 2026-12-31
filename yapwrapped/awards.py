@@ -2,24 +2,24 @@
 # Keep these keys in sync with signals_v2.tags and stats.analyse. Do not
 # rename stored keys when changing copy. Existing groups have them on disk.
 AWARDS = {
-    'Laugh track': ('Laughs at everything', 'with laughter like “HAHA” or “LOL”'),
-    'Supper planner': ('Always hungry', 'mentioning food, meals or drinks'),
-    'Apology tour': ('Sorry ah', 'with “sorry”, “paiseh” or similar'),
-    'Singlish MVP': ('Can lah', 'with Singlish like “lah”, “sia” or “lor”'),
+    'Laugh track': ('Laughs at everything', 'with laughter'),
+    'Supper planner': ('Always hungry', 'about food or drinks'),
+    'Apology tour': ('Sorry ah', 'with an apology'),
+    'Singlish MVP': ('Can lah', 'with Singlish'),
     'Question machine': ('One more question', 'with a question mark'),
-    'Hype squad': ('Biggest cheerleader', 'with cheers, claps or fire emojis'),
-    'On the way': ('Forever OTW', 'with “otw”, “reaching” or similar'),
-    'Plot twist': ('Wait, hear me out', 'with “wait”, “actually” or similar'),
+    'Hype squad': ('Biggest cheerleader', 'with cheers or hype'),
+    'On the way': ('Forever OTW', 'about being en route'),
+    'Plot twist': ('Wait, hear me out', 'like “wait” or “actually”'),
     'Link dealer': ('You need to see this', 'with a web link'),
-    'Heart supplier': ('All heart', 'with hearts or affectionate emojis'),
-    'Essayist': ('Wrote a whole essay', 'of at least 250 characters'),
-    'Caps lock': ('WHY ARE WE YELLING?', 'in all caps, 6+ characters long'),
+    'Heart supplier': ('All heart', 'with hearts or affection'),
+    'Essayist': ('Wrote a whole essay', 'of 250+ characters'),
+    'Caps lock': ('WHY ARE WE YELLING?', 'in all caps (6+ chars)'),
     'Chat reviver': ('Broke the silence', 'after 6+ hours of quiet'),
-    'Night owl': ('Still awake?', 'between midnight and 5 am'),
-    'Double texter': ('And another thing', 'in a row within a minute of the last'),
+    'Night owl': ('Still awake?', 'from midnight to 5 am'),
+    'Double texter': ('And another thing', 'as fast follow-ups'),
     'Sticker dealer': ('Says it in stickers', 'sent as stickers'),
     'Voice note DJ': ('Started a podcast', 'sent as voice notes'),
-    'Quick draw': ('Already typing', 'within 10s of another sender’s message'),
+    'Quick draw': ('Already typing', 'within 10s of a handoff'),
 }
 
 
@@ -29,6 +29,10 @@ TEXT_SIZE = 16
 
 
 def award_copy(key, count):
+    if key == 'Quick draw':
+        return AWARDS[key][0], f'{count:,} fast turn{"s" if count != 1 else ""} within 10 seconds'
+    if key == 'Double texter':
+        return AWARDS[key][0], f'{count:,} follow-up{"s" if count != 1 else ""} within a minute'
     if key == 'Regular':
         return FALLBACKS[key], f'Joined in on {count:,} days'
     if key in FALLBACKS:

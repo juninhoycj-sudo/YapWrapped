@@ -7,8 +7,8 @@ from unittest.mock import patch, MagicMock
 from urllib.error import HTTPError
 
 import bot
-from telegram_api import Telegram, APIError
-from test_bot import DATA
+from yapwrapped.telegram_api import Telegram, APIError
+from tests.test_bot import DATA
 
 
 class API:
@@ -43,7 +43,7 @@ class Navigation(unittest.TestCase):
         self.api=API()
         self.b=bot.Bot(self.api,owner=1)
         self.m={'from':{'id':1},'chat':{'type':'private','id':1}}
-        render=patch('cards.render',side_effect=lambda s,i,sample: b'jpeg'+bytes([i]))
+        render=patch('yapwrapped.cards.render',side_effect=lambda s,i,sample: b'jpeg'+bytes([i]))
         self.render=render.start()
         self.addCleanup(render.stop)
 
@@ -57,6 +57,21 @@ class Navigation(unittest.TestCase):
             rev=self.s.revision
         self.b.handle({'callback_query':{'message':dict(self.m,message_id=self.s.message),
             'from':self.m['from'],'data':f'{self.s.key}:{rev}:{target}','id':'callback'}})
+
+    def test_more_awards_does_not_overwrite_album(self):
+        self.start()
+        self.s.stats['awards'] = [('Cameo',str(i),1) for i in range(6)]
+        self.render.side_effect = lambda *args,**kwargs: b'page'
+        self.tap(8)
+        more = self.api.edits()[-1]['reply_markup']['inline_keyboard'][0][1]
+        self.tap(more['callback_data'].split(':')[-1])
+        self.assertEqual(self.s.award_page,1)
+        self.assertEqual(self.s.ids[8],'full8')
+        self.assertEqual(self.api.edits()[-1]['files']['photo'][2],b'page')
+        self.tap('a2')
+        self.assertEqual(self.s.award_page,1)
+        self.tap('a0')
+        self.assertEqual(self.api.edits()[-1]['media']['media'],'full8')
 
     def test_no_upload_after_album(self):
         self.start()
@@ -137,8 +152,8 @@ class Navigation(unittest.TestCase):
             Telegram('1:secret')('answerCallbackQuery')
         self.assertEqual(str(error.exception),'Telegram answerCallbackQuery error 400 (expired callback)')
 
-    @patch('telegram_api.urllib.request.getproxies',return_value={})
-    @patch('telegram_api.HTTPSConnection')
+    @patch('yapwrapped.telegram_api.urllib.request.getproxies',return_value={})
+    @patch('yapwrapped.telegram_api.HTTPSConnection')
     def test_reuse_and_reopen(self,connection,_):
         first,second=MagicMock(),MagicMock()
         connection.side_effect=[first,second]

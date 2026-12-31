@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from telegram_api import APIError, Telegram
+from yapwrapped.telegram_api import APIError, Telegram
 
 
 class TestTelegram(unittest.TestCase):
