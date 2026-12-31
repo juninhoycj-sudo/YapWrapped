@@ -15,7 +15,6 @@ SIGNALS = {
     'Laugh track':r'\b(?:[ah]{4,}|he(?:he)+|lmao+|lol+)\b|😂|🤣',
     'Supper planner':r'\b(?:supper|makan|dinner|brunch|lunch|kopi|boba|hotpot|haidilao)\b',
     'Apology tour':r'\b(?:sorry+|sry+|psps|paiseh|my bad|apologies)\b',
-    'Singlish MVP':r'\b(?:lah+|leh+|lor+|sia+|meh+|walao|wah+|alamak|paiseh|sian+|shiok|aiyo+)\b',
     'Question machine':r'[?？]',
     'Hype squad':r'\b(?:slay+|congrats+|jiayou|proud|lets go+|you got this)\b|🔥|👏',
     'On the way':r'\b(?:otw|omw|on (?:my|the) way|reaching|coming soon|be there soon)\b',

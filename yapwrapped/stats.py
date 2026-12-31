@@ -1,5 +1,6 @@
 """Single-chat Telegram Desktop exports. Only aggregates leave analyse()."""
 import calendar
+from yapwrapped.awards import AWARDS
 from yapwrapped.signals_v2 import tags, phrases, highlights, bot_sender, sender_id, sender_name, excluded_ids, NOISE
 import random
 import re
@@ -105,7 +106,8 @@ def analyse(data, caption='', *, live=False):
         forwards += 'forwarded_from' in m
         text = text_of(m.get('text'))
         if live:
-            flags=m['_flags']
+            # Older databases can contain retired activity labels.
+            flags = (flag for flag in m['_flags'] if flag in AWARDS)
             chars+=m['_length']
         else:
             flags=tags(text)

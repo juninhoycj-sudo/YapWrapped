@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 
 from yapwrapped import cards
 from yapwrapped.awards import AWARDS, CARD_SIZE, FALLBACKS, award_copy, award_text, award_request
-from yapwrapped.signals_v2 import SIGNALS
+from yapwrapped.signals_v2 import SIGNALS, tags
 from yapwrapped.stats import analyse
 from tests.test_bot import DATA
 
@@ -26,11 +26,20 @@ class Awards(unittest.TestCase):
         for i,key in enumerate(('Singlish MVP','Plot twist')):
             rows.append({'date':f'2026-01-01T10:00:0{i}', 'type':'message','from':('Jo','Kai')[i],
                          '_flags':[key], '_length':13})
-        out=award_text(analyse({'messages':rows},live=True))
-        self.assertIn('Can lah',out)
+        stats = analyse({'messages':rows},live=True)
+        out = award_text(stats)
+        self.assertEqual({person for _,person,_ in stats['awards']}, {'Jo','Kai'})
+        self.assertNotIn('Singlish MVP',dict(stats['spotlight']))
+        self.assertNotIn('Can lah',out)
         self.assertIn('Wait, hear me out',out)
         self.assertNotIn('Singlish MVP',out)
         self.assertNotIn('Plot twist',out)
+
+    def test_retired_award_in_uploads(self):
+        self.assertNotIn('Singlish MVP', tags('lah lor sia alamak'))
+        data = {'messages':[{'date':'2026-01-01T10:00:00','type':'message',
+                             'from':'Jo','text':'can lah'}]}
+        self.assertEqual(analyse(data)['awards'], [('Cameo','Jo',1)])
 
     def test_awards_message_size(self):
         text=award_text({'awards':[(key,'李'*64,1000000) for key in AWARDS]})

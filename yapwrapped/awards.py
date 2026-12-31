@@ -5,7 +5,6 @@ AWARDS = {
     'Laugh track': ('Laughs at everything', 'with laughter'),
     'Supper planner': ('Always hungry', 'about food or drinks'),
     'Apology tour': ('Sorry ah', 'with an apology'),
-    'Singlish MVP': ('Can lah', 'with Singlish'),
     'Question machine': ('One more question', 'with a question mark'),
     'Hype squad': ('Biggest cheerleader', 'with cheers or hype'),
     'On the way': ('Forever OTW', 'about being en route'),

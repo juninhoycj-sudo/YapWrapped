@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from yapwrapped.groups import Groups
+from yapwrapped.groups import Groups, GROUP_HELP
 from yapwrapped.jobs import RecapQueue
 from pathlib import Path
 from zipfile import ZipFile
@@ -22,27 +22,42 @@ from yapwrapped.telegram_api import Telegram, APIError
 
 HELP = """✳ YapWrapped
 
-Try /demo or send a single Telegram Desktop result.json. Open the first photo and swipe through the recap.
+/demo · Try a sample chat
+/export · Learn how to send your chat
+/offline · Keep your file on your device
 
-For a live group, add me and have a group admin send /track after members agree. Use /wrapped for new messages.
+Only upload chats you have permission to use. Telegram and the bot host process uploads."""
 
-For a year, add a caption like 2026. For a date range use two dates, e.g. 2026-01-01 2026-06-30. No caption covers the whole export.
+RECAP_HELP = """✳ Your recap
 
-Use only conversations you have permission to process. Files pass through Telegram and this bot host. For local analysis, use /offline.
+/album · Swipe through the photos
+/cards · Browse with buttons
+/awards · Read awards as text
+/stats · See more numbers
 
-/cards · Open an interactive card with Back and Next
-/album · Send a fresh swipeable album
-/share · Summary photo
-/save · ZIP of all cards
-/awards · Everyone’s award and why they won
-/stats · Extra numbers
-/export · Get your JSON
-/settings · Choose a caption style
-/privacy · See data handling
-/clear · Forget your current recap"""
-EXPORT = """On Telegram Desktop, open a chat → ⋮ → Export chat history. Deselect all media and choose machine-readable JSON. Send only result.json here, up to 19 MB. For larger files use /offline or export a shorter period.
+/share · Get a summary without names
+/save · Download all cards
+/settings · Change caption style
+/clear · Forget this recap"""
 
-I only see messages included in your export. If a group export only includes your messages, group statistics will be incomplete."""
+OWNER_HELP = """✳ Friend access
+
+/invite · Create a one-use link
+/friends · See testers and available spots
+/revoke ID · Remove a tester
+/cancelinvites · Cancel unused links
+/whoami · See your Telegram ID
+
+Unused links expire after 24 hours or a restart."""
+
+EXPORT = """In Telegram Desktop, open one chat → ⋮ → Export chat history. Deselect media and choose machine-readable JSON.
+
+Send result.json here (up to 19 MB). Only upload chats with permission. Telegram and the bot host process the file. Use /offline to keep it on your device.
+
+Leave the caption blank for all dates, or add a year (2026) or a date range (2026-01-01 2026-06-30).
+
+Only messages in the export count toward the recap."""
+
 PRIVACY = """Private beta access stores a tester’s Telegram ID until /leave or owner removal. The owner can list tester IDs.
 
 Group admins can start live tracking with /track. Groups keep IDs, names, times, media and activity metadata locally for up to 366 days. No message bodies or media are saved. /stop deletes group records.
@@ -251,6 +266,9 @@ class Bot:
             self.acknowledge(q['id'],text)
         key, _, action=q.get('data','').partition(':')
         s=self.sessions.get(uid)
+        if key == 'help':
+            answer()
+            return self.show_help(uid, action, q['message']['message_id'])
         if key=='mode' and action in ('0','1','2','3','4'):
             mode=int(action)
             answer(cards.MODES[mode]+' selected')
@@ -276,10 +294,33 @@ class Bot:
         elif target in list('0123456789') and int(target)!=s.page:
             self.show(uid,s,int(target))
 
-    def help_text(self,uid):
-        if uid==self.owner:
-            return HELP+'\n/invite · Invite a friend\n/friends · Manage testers\n/cancelinvites · Cancel unused links\n/whoami · Get your host ID'
-        return HELP+'\n/leave · Leave the private beta'
+    def show_help(self, uid, topic='home', message_id=None):
+        topics = {'recap': RECAP_HELP, 'group': GROUP_HELP, 'privacy': PRIVACY}
+        if uid == self.owner:
+            topics['owner'] = OWNER_HELP
+        if topic in topics:
+            text = topics[topic]
+            rows = [[button('‹ Back to help', 'help:home')]]
+        else:
+            text = HELP
+            rows = [[button('Recap tools', 'help:recap'), button('Group setup', 'help:group')],
+                    [button('Privacy', 'help:privacy')]]
+            if uid == self.owner:
+                text += '\n\n/invite · Invite a friend'
+                rows[1].append(button('Friend access', 'help:owner'))
+            else:
+                text += '\n\n/leave · Leave the beta'
+        markup = {'inline_keyboard': rows}
+        if message_id is None:
+            return self.say(uid, text, reply_markup=markup)
+        try:
+            return self.api('editMessageText', chat_id=uid, message_id=message_id,
+                            text=text, reply_markup=markup)
+        except APIError as error:
+            if error.reason == 'uneditable message':
+                return self.say(uid, text, reply_markup=markup)
+            if error.reason != 'unchanged message':
+                raise
 
     def clear_session(self,uid):
         self.jobs.cancel(uid)
@@ -352,16 +393,16 @@ class Bot:
                 self.say(uid,'That command is for the bot owner.')
                 return False
             return True
-        if cmd=='/start':
+        if cmd in ('/start', '/help'):
             code=arg.removeprefix('join_')
-            if arg.startswith('join_') and self.invites.get(code,0)>time.monotonic():
+            if cmd == '/start' and arg.startswith('join_') and self.invites.get(code,0)>time.monotonic():
                 with db:
                     db.execute('INSERT INTO private_testers VALUES (?,?,?)',(*scope,uid))
                 del self.invites[code]
                 self.say(uid,'Welcome to YapWrapped! Try /demo for a fictional recap.\n\n'
                          'Your Telegram ID is stored for access until you use /leave or the owner removes you. '
                          'If you upload a chat, the bot host processes it. Only use chats you have permission to analyse. '
-                         'See /privacy or /offline.')
+                         'Use /help for the menu or /offline to keep your file on your device.')
             else:
                 self.say(uid,'Private beta. Ask the owner for a fresh invite link.')
         return False
@@ -383,7 +424,7 @@ class Bot:
                 self.owner=uid
                 self.pin=None
                 print('Paired. To skip pairing next time set OWNER_ID='+str(uid),flush=True)
-                return self.say(uid,self.help_text(uid))
+                return self.show_help(uid)
             if text.split(' ')[0]=='/start':
                 return self.say(uid,'The owner needs to finish setup. Never send a BotFather token here.')
             return
@@ -392,6 +433,8 @@ class Bot:
         if q:
             return self.callback(uid,q)
         cmd=text.split('@')[0].split(' ')[0]
+        if cmd in ('/start','/help'):
+            return self.show_help(uid)
         if cmd in ('/album','/stats','/share','/save','/awards','/cards'):
             return self.extras(uid,cmd[1:],text.partition(' ')[2])
         if cmd=='/clear':
@@ -408,7 +451,7 @@ class Bot:
             return self.say(uid,PRIVACY)
         doc=m.get('document')
         if not doc and cmd!='/demo':
-            return self.say(uid,self.help_text(uid))
+            return self.show_help(uid)
         if uid in self.last_use:
             return self.say(uid,'Please wait a few seconds before starting another recap.')
         cap = m.get('caption', '')

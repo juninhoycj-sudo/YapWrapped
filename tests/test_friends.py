@@ -22,6 +22,8 @@ class TestInvites(unittest.TestCase):
 
     def api(self,method,**kwargs):
         self.calls.append((method,kwargs))
+        if method != 'sendMediaGroup':
+            return True
         return [{'message_id':n,'photo':[{'file_id':f"{kwargs['chat_id']}-{n}"}]} for n in range(10)]
 
     def send(self,uid,text):
@@ -52,6 +54,49 @@ class TestInvites(unittest.TestCase):
         self.assertIn('29 pending · 0 spots',self.send(1,'/friends'))
         self.send(1,'/cancelinvites')
         self.assertIn('0 pending · 29 spots',self.send(1,'/friends'))
+
+    def open_help_topic(self, uid, topic):
+        self.calls.clear()
+        self.bot.handle({'callback_query':{'id':'test','from':{'id':uid},
+            'message':{'message_id':77,'chat':{'type':'private','id':uid}},
+            'data':'help:'+topic}})
+        self.assertEqual([name for name,_ in self.calls],['answerCallbackQuery','editMessageText'])
+        self.assertEqual(self.calls[-1][1]['message_id'],77)
+        return self.calls[-1][1]['text']
+
+    def test_help_menu_and_owner_controls(self):
+        home = self.send(1,'/help')
+        self.assertIn('/invite',home)
+        self.assertIn('/demo',home)
+        self.assertNotIn('/revoke',home)
+        self.assertIn('/revoke',self.open_help_topic(1,'owner'))
+        self.assertEqual(home,self.open_help_topic(1,'home'))
+        self.send(2,self.invite())
+        friend = self.send(2,'/help@TestBot')
+        self.assertIn('/leave',friend)
+        self.assertNotIn('/invite',friend)
+        self.assertNotIn('help:owner',str(self.calls[-1]))
+        self.assertEqual(friend,self.open_help_topic(2,'owner'))
+        self.assertIn('/save',self.open_help_topic(2,'recap'))
+        self.assertIn('/wrapped',self.open_help_topic(2,'group'))
+        self.assertIn('Telegram',self.open_help_topic(2,'privacy'))
+        self.assertEqual(friend,self.open_help_topic(2,'home'))
+        self.assertFalse(self.bot.sessions)
+
+    def test_help_does_not_grant_access(self):
+        link = self.invite()
+        self.assertIn('fresh invite', self.send(2,link.replace('/start','/help')))
+        self.assertFalse(self.send(2,'/demo'))
+        self.assertIn('Welcome',self.send(2,link))
+
+    def test_group_help(self):
+        self.bot.handle({'message':{'chat':{'type':'supergroup','id':-23},'from':{'id':1},
+                                    'text':'/help@TestBot'}})
+        text = self.calls[-1][1]['text']
+        self.assertIn('/track',text)
+        self.assertIn('/wrapped',text)
+        self.assertNotIn('/invite',text)
+        self.assertIsNone(self.g.db.execute('SELECT 1 FROM groups').fetchone())
 
     def test_claim_once(self):
         link=self.invite()

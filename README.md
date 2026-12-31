@@ -40,6 +40,8 @@ Live tracking skips bot accounts, sender chats and commands. Exports use flags, 
 
 ## Private commands
 
+Use `/help` for the quick menu. Tap **Recap tools**, **Group setup** or **Privacy** for details. The owner can also open **Friend access**. In groups, `/help` only shows group commands.
+
 | Command | Result |
 | --- | --- |
 | `/demo`, `/export`, `/offline` | Sample recap, export instructions, browser tool |

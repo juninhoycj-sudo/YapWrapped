@@ -13,6 +13,17 @@ from yapwrapped.awards import award_request, award_text
 from yapwrapped.jobs import RecapQueue
 
 SGT=timezone(timedelta(hours=8))
+GROUP_HELP = """✳ Group recaps
+
+An admin can add me and send /track after everyone agrees. I need access to ordinary messages. Only new messages count.
+
+/wrapped · Get the group recap
+/awards · Read awards as text
+/status · Check what’s tracked
+/privacy · See what’s stored
+
+Admins can use /stop to stop tracking and delete the group’s records."""
+
 NOTICE = ("YapWrapped is counting new human messages here. /wrapped gives the group a photo album. "
           "I keep IDs, display names, times, message length, media type and fixed activity labels "
           "for up to 366 days. I don’t store message text or media. Admins can delete the group’s data with /stop.")
@@ -102,6 +113,8 @@ class Groups:
             cmd,_,dest=words[0].lower().partition('@')
             if dest and dest!=self.me['username'].lower():
                 return
+            if cmd == '/help':
+                return say(GROUP_HELP)
             if cmd not in ('/track','/wrapped','/awards','/stop','/status','/privacy'):
                 return
             if cmd in ('/track','/stop') and not self.admin(chat,user['id']):

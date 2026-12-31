@@ -316,7 +316,7 @@ def render(s, i, sample=False, *, award_page=0):
         if s['live']:
             big(274,'CHAT HABITS',158)
             labels={'Laugh track':'Laughs','Supper planner':'Food mentions','Apology tour':'Apologies',
-                    'Singlish MVP':'Singlish','Question machine':'Questions','Hype squad':'Hype',
+                    'Question machine':'Questions','Hype squad':'Hype',
                     'On the way':'“On my way”','Plot twist':'“Wait”, “actually”…','Link dealer':'Links',
                     'Heart supplier':'Hearts','Essayist':'Long texts','Caps lock':'All caps',
                     'Sticker dealer':'Stickers','Voice note DJ':'Voice notes'}
