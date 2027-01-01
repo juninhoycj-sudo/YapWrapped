@@ -4,7 +4,15 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from yapwrapped.telegram_api import APIError, Telegram
+from yapwrapped.telegram_api import APIError, Telegram, parse_command
+
+
+class Commands(unittest.TestCase):
+    def test_cmd_and_bot_handle_ignore_case_but_arguments_do_not(self):
+        self.assertEqual(parse_command(' /START@TestBot\njoin_MiXeD '), ('/start', 'testbot', 'join_MiXeD'))
+        self.assertEqual(parse_command('/insights   2026-01-01 2026-12-31'),
+                         ('/insights', '', '2026-01-01 2026-12-31'))
+        self.assertEqual(parse_command('hello'), ('', '', ''))
 
 
 class TestTelegram(unittest.TestCase):

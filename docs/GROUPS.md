@@ -1,19 +1,28 @@
-# Pilot a group recap
+# Set up a group recap
 
-1. Use a small group with everyone’s agreement. Anyone who can add the bot and administer a group can enable tracking there. Private invitations only apply to direct messages.
-2. Add the bot. It needs ordinary message visibility. Use minimal admin permissions or configure Group Privacy through BotFather before the pilot. Changing Group Privacy affects other groups using this bot. Removing the bot can delete stored history.
-3. A visible group admin sends `/track`. Try `/track@YourBotUsername` if needed. Wait for the tracking notice. Only new messages count.
-4. Send ordinary messages and a sticker from several accounts. Check `/status`. Try `/wrapped` and `/awards`. A year or two inclusive dates can follow either command. Group times use Singapore time. Wait 90 seconds between albums and four seconds between awards requests.
-5. Restart with the same database and check `/status`. An admin sends `/stop` to delete local records and stop tracking. Telegram photos remain. Receiving a removal event also clears group data. If the group migrates, opt in again.
+1. Open the bot privately, press **Start**, then **Add to a group** and choose the group. The [Telegram group link](https://core.telegram.org/bots/features#deep-linking) opens setup. Adding the bot alone starts no tracking.
+2. Discuss what the group wants to share. Telegram can deliver ordinary messages to a bot with [the right visibility](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get). Give the bot minimal administrator permissions if needed. Disabling Group Privacy in BotFather affects all groups using this bot. It may require re-adding the bot.
+3. A visible admin sends `/track`, or `/track@YourBotUsername`. Wait for the notice. Each person who wants to participate sends `/join`. Only new messages from joined humans count. A bystander can read group posts, including the recap.
+4. Try `/status` to see the observed date range. Send `/me` in the group for a **private** message with your alias, message count, active days, explicit reply count and weekly comparison. Open the bot privately first. If the bot cannot DM you, it posts instructions in the group.
+5. Use `/wrapped`, `/awards`, `/insights` or `/network`. Add an optional year or two inclusive dates in Singapore time. Reports cover only the last 30 days. Albums have a 90-second cooldown. Text reports and network requests have separate four-second cooldowns per group. Albums, awards and maps accept up to 50,000 events in the range.
+6. Send `/forgetme` **in each group** to erase your records and stop participation. Send it before leaving. A visible admin can erase everyone's local records with `/stop`. The host can pause tracking and reporting with `YAP_GROUPS=paused`. Erasure commands still work.
 
-## Storage
+## What remains on the host
 
-SQLite defaults to `~/.yapwrapped/groups.sqlite3`. Override with `YAP_DB`. Restrict access to the host account. Stored group data includes identifiers, display names, timestamps, text length, media type, reply and forward flags and fixed activity labels. Labels can reveal habits. Message bodies and media are excluded. The live habits card shows counts. Startup and hourly sweeps purge events older than 366 days.
+SQLite uses `~/.yapwrapped/groups.sqlite3` or `YAP_DB`. New groups store group and message IDs, enrollment and activity times, a group-specific member code, media type and reply/forward flags. The bot uses a keyed code in place of each Telegram user ID. The displayed alias is shortened. The host still sees incoming updates, and someone with the key and candidate IDs could link stored records. Timing and small group size can also reveal participants. Treat the database and key as private.
 
-History can have gaps if the bot is offline or cannot see messages. Edits and deletions are not reconciled. Group recaps load the selected group’s metadata into memory. Use small groups during testing.
+The new tracker saves no message bodies, names, raw member IDs, text lengths, word lists or text-derived habit labels. `EXCLUDE_IDS` prevents future collection for specified accounts. The private upload path is separate. See [private commands](../README.md#private-commands).
 
-## Interpreting the cards
+The bot filters reports to 30 days and sweeps old events and inactive enrollments on startup and hourly while running. Empty inactive groups also expire. A group with active members retains its start time and configuration. A new `/join` is needed after membership expires.
 
-The export uses the wall clock in the file. Streaks count consecutive dates. A rapid follow-up comes within a minute from the same sender. After six hours the next message restarts the chat. The median gap uses sender changes less than six hours apart. A fast switch is within ten seconds. The duo counts switches within five minutes. These measures describe pace and do not establish who replied to whom. Night runs from midnight to 04:59.
+`/forgetme` and `/stop` discard pending reports that include deleted data. Already delivered messages, in-flight sends, exports and host backups are separate. Telegram edits, deletions and people leaving the chat do not remove records automatically. The bot clears records on receiving its own removal or migration event. [Telegram retains pending updates for at most 24 hours](https://core.telegram.org/bots/api#getting-updates), so use `/stop` before removing the bot. Offline periods and lost permissions can leave gaps.
 
-Catchphrases need two messages. Common filler is filtered. Three-word phrases receive a small ranking bonus. Word and phrase counters limit distinct terms for memory. Emoji, habit and language detection are approximate. Long display names may be shortened on photos.
+## Upgrading an earlier group
+
+Earlier pilot groups are paused automatically. They may still have raw IDs, display names, text lengths and fixed habit labels under the old 366-day event expiry. Members can use `/forgetme` there. An admin can erase the group with `/stop`, then start fresh with `/track` and individual `/join` commands. A changed member key also pauses a group. Restore the previous key or have an admin erase the group. Avoid rolling back to a version that lacks consent checks.
+
+## Interpreting reports
+
+A turn is a change of speaker among observed messages. The interaction map draws up to six participants from the twelve most frequent pairs. A link needs three switches within five minutes each. Thicker links mean more switches. Omitted messages can make unrelated turns look adjacent. These counts do not establish who replied to whom, sentiment or relationship quality.
+
+The median gap excludes breaks of six hours or more. A quick follow-up is within a minute from the same sender. A fast switch is within ten seconds. Night runs from midnight to 04:59. The [activity guide](ROADMAP.md#chat-rhythm) explains weekly patterns and comparisons.

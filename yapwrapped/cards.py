@@ -7,7 +7,8 @@ from threading import local
 from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-from yapwrapped.stats import EMOJI
+from yapwrapped.activity import insight_text
+from yapwrapped.stats import EMOJI, InputError
 from yapwrapped.awards import CARD_SIZE, award_copy, award_text
 from yapwrapped.telegram_api import APIError
 
@@ -47,10 +48,10 @@ def caption(s, i, mode=0, sample=False):
         f"{s['solo'][:25]} sent {s['chain']} in a row. Every gap was a minute or less." if s['chain']>1 else 'No rapid-fire follow-ups. Impressive restraint.',
         f"{s['breaker'][:25]} broke the longest silence." if s['breaker'] else 'No measurable pause yet.',
         f"{s['night']:,} messages between midnight and 5 am.",
-        'Fixed activity labels only. No chat text saved.' if s['live'] else (f"“{s['phrase']}” appeared in {s['phrase_n']:,} messages." if s['phrase'] else 'No repeated catchphrase stood out.'),
+        'Reply and media counts. No chat text saved.' if s['live'] else (f"“{s['phrase']}” appeared in {s['phrase_n']:,} messages." if s['phrase'] else 'No repeated catchphrase stood out.'),
         f"On {s['peak']}, you sent {s['peak_n']:,} messages.",
         "One award per person, with the numbers behind it.",
-        'Send /share for this photo, /save for the set, or /album to swipe.'
+        'Send /insights for chat patterns, /share for this photo or /save for the set.'
     ]
     if mode==0:
         hooks=['','Someone brought a mic.','Pass the phone.','One thought, many bubbles.',
@@ -315,16 +316,11 @@ def render(s, i, sample=False, *, award_page=0):
     elif i==6:
         if s['live']:
             big(274,'CHAT HABITS',158)
-            labels={'Laugh track':'Laughs','Supper planner':'Food mentions','Apology tour':'Apologies',
-                    'Question machine':'Questions','Hype squad':'Hype',
-                    'On the way':'“On my way”','Plot twist':'“Wait”, “actually”…','Link dealer':'Links',
-                    'Heart supplier':'Hearts','Essayist':'Long texts','Caps lock':'All caps',
-                    'Sticker dealer':'Stickers','Voice note DJ':'Voice notes'}
-            for j,(title,n) in enumerate(s['spotlight'][:5]):
-                row(480+j*154,labels.get(title,title),f'{n:,}')
-            if not s['spotlight']:
-                banner(634,'No standout habits yet')
-            label(67,1215,'Messages matching each habit',36)
+            fields = [('Explicit replies', 'replies'), ('Forwards', 'forwards'), ('Stickers', 'stickers'),
+                      ('Voice notes', 'voice'), ('Videos', 'videos')]
+            for j, (title, key) in enumerate(fields):
+                row(480+j*154, title, f'{s[key]:,}')
+            label(67,1215,'Only messages from participants who joined',36)
             s=dict(s,words=[],phrase='',emoji=[])
         else:
             big(274,'ON REPEAT.',160)
@@ -385,9 +381,86 @@ def render(s, i, sample=False, *, award_page=0):
     return out.getvalue()
 
 
+def language_text(stats):
+    lines = ['✳ Shared vocabulary', 'Phrases used by at least two senders · counted once per message', '']
+    for phrase, count in stats['shared']:
+        lines.append(f'“{phrase}” · {count:,} messages')
+    if not stats['shared']:
+        lines.append('No shared phrases found in this recap.')
+    lines.extend(['', 'Common words · total uses'])
+    lines.extend(f'{word} · {count:,}' for word, count in stats['words'])
+    if not stats['words']:
+        lines.append('Too little qualifying text.')
+    lines.extend(['', 'Short phrases only. Filtering works best in English. Review before sharing.'])
+    return '\n'.join(lines)
+
+
+def network_image(stats, sample=False):
+    """A bounded speaker-switch diagram with an indexed legend and exact top counts."""
+    nodes, edges = {}, []
+    for a, b, n in stats['links']:
+        if a == b or len(nodes.keys() | {a, b}) > 6:
+            continue
+        for name in (a, b):
+            nodes.setdefault(name, len(nodes))
+        edges.append((nodes[a], nodes[b], n))
+    if not edges:
+        raise InputError('A map needs at least three switches between the same two senders within five minutes each.')
+
+    image = Image.new('RGB', (1080, 1350), INK)
+    draw = ImageDraw.Draw(image)
+    colors = [LIME, LILAC, MELON, SKY, GOLD, PAPER]
+
+    def label(x, y, text, size, color=PAPER, anchor='lm', width=None, condensed=False):
+        face = font(size, condensed, any(ord(c) > 0x2fff for c in text))
+        if width and face.getlength(text) > width:
+            while text and face.getlength(text + '…') > width:
+                text = text[:-1]
+            text += '…'
+        draw.text((x, y), text, font=face, fill=color, anchor=anchor)
+
+    burst(draw, 85, 78, 33, LIME, 10)
+    label(135, 78, 'YapWrapped', 44)
+    label(1015, 78, ('DEMO   /   ' if sample else '') + stats['year'], 36, LIME, 'rm')
+    label(55, 201, 'WHO TOOK TURNS?', 122, LIME, condensed=True)
+    label(62, 303, f"{stats['first']}  –  {stats['last']}" + ('   ·   SGT' if stats['live'] else ''), 36)
+    draw.rounded_rectangle((45, 365, 1035, 944), 50, '#2c263c')
+
+    positions = []
+    for i in range(len(nodes)):
+        angle = math.tau * i / len(nodes) - (math.pi/2 if len(nodes) > 2 else 0)
+        positions.append((325 + 206 * math.cos(angle), 655 + 206 * math.sin(angle)))
+    for a, b, n in reversed(edges):
+        width = round(5 + 30 * n / edges[0][2])
+        draw.line((positions[a], positions[b]), '#a49bb6', width)
+    names = [EMOJI.sub('', name).strip() or 'Sender' for name in nodes]
+    for i, name in enumerate(names):
+        x, y = positions[i]
+        draw.ellipse((x-53, y-53, x+53, y+53), colors[i], INK, 6)
+        label(x, y, str(i+1), 54, INK, 'mm')
+        y = 655 + (i - (len(nodes)-1)/2) * 82
+        label(635, y, str(i+1), 37, colors[i], 'mm')
+        label(680, y, name, 35, width=320)
+
+    label(62, 1005, 'MOST FREQUENT PAIRS', 37, LIME)
+    label(1015, 1005, 'SWITCHES', 30, LILAC, 'rm')
+    for i, (a, b, n) in enumerate(edges[:3]):
+        y = 1070 + 62*i
+        label(65, y, f'{a+1}  {names[a]}', 36, width=328)
+        label(412, y, '↔', 38, LILAC)
+        label(492, y, f'{b+1}  {names[b]}', 36, width=328)
+        label(1015, y, f'{n:,}', 42, PAPER, 'rm')
+    label(62, 1260, 'Thicker lines mean more speaker changes within 5 minutes.', 31)
+    label(62, 1303, 'Up to 6 people · 3+ switches per pair · Replies may differ.', 29, LILAC)
+    out = io.BytesIO()
+    image.save(out, 'JPEG', quality=90)
+    return out.getvalue()
+
+
 def album(s,sample=False,images=None):
     out=io.BytesIO()
     with zipfile.ZipFile(out,'w') as z:
+        z.writestr('Insights.txt', insight_text(s, sample=sample, live=s['live']))
         for i in range(10):
             z.writestr(f'YapWrapped-{i+1:02}.jpg',images[i] if images else render(s,i,sample))
         if len(s['awards']) > CARD_SIZE:

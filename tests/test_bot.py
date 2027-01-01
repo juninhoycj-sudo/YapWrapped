@@ -128,7 +128,8 @@ class TestBot(unittest.TestCase):
         s.last_download=-100
         self.send(text='/save')
         with zipfile.ZipFile(io.BytesIO(self.api.calls[-1][1]['files']['document'][2])) as z:
-            self.assertEqual(len(z.namelist()),10)
+            self.assertEqual(z.namelist(), ['Insights.txt'] + [f'YapWrapped-{i:02}.jpg' for i in range(1, 11)])
+            self.assertIn('Chat rhythm', z.read('Insights.txt').decode())
             self.assertIsNone(z.testzip())
         s.expires=-1
         self.tap(s.key+':3')

@@ -10,10 +10,15 @@ class ContainerStartup(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'TELEGRAM_BOT_TOKEN'):
                 container_start.start()
 
+    def test_no_hosted_pairing_code(self):
+        with patch.dict(os.environ, TELEGRAM_BOT_TOKEN='fake', OWNER_ID=''):
+            with self.assertRaisesRegex(SystemExit, 'OWNER_ID'):
+                container_start.start()
+
     def test_volume_before_privilege_drop(self):
         with patch.object(container_start, 'os') as platform, \
                 patch.object(container_start.Path, 'exists', return_value=True):
-            platform.environ = {'TELEGRAM_BOT_TOKEN':'fake'}
+            platform.environ = {'TELEGRAM_BOT_TOKEN':'fake', 'OWNER_ID':'1'}
             platform.getuid.return_value = 0
             container_start.start()
             self.assertEqual([c[0] for c in platform.method_calls],

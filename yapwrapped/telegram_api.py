@@ -8,6 +8,15 @@ import urllib.error
 from http.client import HTTPException, HTTPSConnection
 
 
+def parse_command(text):
+    """Normalize only the command and bot handle. Invite codes are case-sensitive."""
+    parts = text.strip().split(maxsplit=1)
+    if not parts or not parts[0].startswith('/'):
+        return '', '', ''
+    command, _, destination = parts[0].lower().partition('@')
+    return command, destination, parts[1] if len(parts) > 1 else ''
+
+
 # Log a fixed classification only. Telegram descriptions may echo user input.
 def classify(description):
     text=(description or '').lower()

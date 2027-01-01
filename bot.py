@@ -5,66 +5,29 @@ import getpass
 import json
 import os
 import secrets
-from urllib.parse import urlencode
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from yapwrapped.groups import Groups, GROUP_HELP
-from yapwrapped.jobs import RecapQueue
-from pathlib import Path
-from zipfile import ZipFile
 from io import BytesIO
+from pathlib import Path
+from urllib.parse import urlencode
+from zipfile import ZipFile
 
 from yapwrapped import cards
-from yapwrapped.awards import CARD_SIZE, award_text, award_request
-from yapwrapped.stats import LIMIT, InputError, analyse, demo, period
-from yapwrapped.telegram_api import Telegram, APIError
+from yapwrapped.activity import InputError, insight_text, period
+from yapwrapped.awards import CARD_SIZE, award_request, award_text
+from yapwrapped.groups import Groups
+from yapwrapped.jobs import RecapQueue
+from yapwrapped.messages import EXPORT, PRIVACY, PUBLIC_PRIVACY, button, details, help_menu, keyboard
+from yapwrapped.stats import LIMIT, analyse, demo
+from yapwrapped.telegram_api import APIError, Telegram, parse_command
 
-HELP = """✳ YapWrapped
-
-/demo · Try a sample chat
-/export · Learn how to send your chat
-/offline · Keep your file on your device
-
-Only upload chats you have permission to use. Telegram and the bot host process uploads."""
-
-RECAP_HELP = """✳ Your recap
-
-/album · Swipe through the photos
-/cards · Browse with buttons
-/awards · Read awards as text
-/stats · See more numbers
-
-/share · Get a summary without names
-/save · Download all cards
-/settings · Change caption style
-/clear · Forget this recap"""
-
-OWNER_HELP = """✳ Friend access
-
-/invite · Create a one-use link
-/friends · See testers and available spots
-/revoke ID · Remove a tester
-/cancelinvites · Cancel unused links
-/whoami · See your Telegram ID
-
-Unused links expire after 24 hours or a restart."""
-
-EXPORT = """In Telegram Desktop, open one chat → ⋮ → Export chat history. Deselect media and choose machine-readable JSON.
-
-Send result.json here (up to 19 MB). Only upload chats with permission. Telegram and the bot host process the file. Use /offline to keep it on your device.
-
-Leave the caption blank for all dates, or add a year (2026) or a date range (2026-01-01 2026-06-30).
-
-Only messages in the export count toward the recap."""
-
-PRIVACY = """Private beta access stores a tester’s Telegram ID until /leave or owner removal. The owner can list tester IDs.
-
-Group admins can start live tracking with /track. Groups keep IDs, names, times, media and activity metadata locally for up to 366 days. No message bodies or media are saved. /stop deletes group records.
-
-Private chat exports are processed in memory. No raw chats or generated photos are written to the bot’s disk. The latest recap per person (including names, words, a phrase and counts) is held in memory for 30 minutes or until replaced, cleared or restarted.
-
-Use /clear to remove your session. Telegram can retain uploads and cards. Delete them in Telegram separately. Review photos before forwarding. /offline sends the browser analyser so you can keep your JSON on your device."""
+RECAP_COMMANDS = {'/album', '/stats', '/insights', '/share', '/save', '/awards', '/cards', '/network', '/language'}
+TESTER_LIMIT = 30
+SESSION_LIMIT = 24
+PUBLIC_LIMIT = 6_000_000
+PUBLIC_MESSAGE_LIMIT = 50_000
 TTL = 1800
 
 
@@ -84,45 +47,10 @@ class Session:
     ids: dict = field(default_factory=dict)
 
 
-def button(text, data):
-    return dict(text=text, callback_data=data)
-
-
-def keyboard(s, i, revision, award_page=0):
-    def b(text, action):
-        return button(text, f'{s.key}:{revision}:{action}')
-    back = (i-1) % 10
-    forward = (i+1) % 10
-    pages = cards.award_pages(s.stats)
-    if i == 8 and award_page:
-        back = f'a{award_page-1}'
-    if i == 9 and pages > 1:
-        back = f'a{pages-1}'
-    if i == 8 and award_page+1 < pages:
-        forward = f'a{award_page+1}'
-    rows = [[b('‹ Back' if i else 'Summary', back),
-             b('More awards ›' if isinstance(forward, str) else 'Next ›' if i<9 else 'Replay ↻', forward)]]
-    return {'inline_keyboard': rows}
-
-
-def details(s):
-    speed=' · '.join(f'{name[:24]} {cards.duration(t)}' for name,t in s['speed'])
-    return (f"Skipped bot/channel/blocked messages: {s['ignored']:,}\n"
-            f"{s['fast']:,} switches within 10 seconds\n"
-            f"Fastest median turns (3+): {speed or 'too few turns'}\n"
-            f"✳ {s['total']:,} messages • {s['people']:,} senders\n"
-            f"{s['days']:,} active days out of {s['span']:,}\n"
-            f"{s['total']/s['days']:.1f} messages per active day\n"
-            f"{s['chars']:,} text characters\n"
-            f"{s['replies']:,} explicit replies • {s['forwards']:,} forwards\n"
-            f"{s['stickers']:,} stickers • {s['voice']:,} voice notes • {s['videos']:,} videos\n"
-            f"{s['samples']:,} sender changes within 6h\n"
-            f"{s['night']:,} messages between midnight and 5 am\n"
-            f"Most-used emoji: "+('  '.join(f'{e[:16]} × {n:,}' for e,n in s['emoji']) or 'none'))
-
-
 class Bot:
-    def __init__(self, api, owner=None, pin=None, groups=None, *, albums=True, ack_pool=None, jobs=None):
+    def __init__(self, api, owner=None, pin=None, groups=None, *, albums=True, ack_pool=None, jobs=None, public=False):
+        self.public = public
+        self.bursts = OrderedDict()
         self.albums=albums
         self.ack_pool=ack_pool
         self.groups=groups
@@ -141,6 +69,8 @@ class Bot:
         if self.groups:
             self.groups.sweep()
         now=time.monotonic()
+        while self.bursts and next(iter(self.bursts.values()))[0] <= now:
+            self.bursts.popitem(last=False)
         for key,deadline in list(self.invites.items()):
             if now>=deadline:
                 del self.invites[key]
@@ -230,7 +160,7 @@ class Bot:
         s=self.sessions.get(uid)
         if not s:
             return self.say(uid,'Start a recap first with /demo or a JSON export.')
-        if action in ('album','share','save','cards'):
+        if action in ('album','share','save','cards','network'):
             if time.monotonic()-s.last_download<4:
                 return self.say(uid,'Please wait a few seconds between downloads.')
             s.last_download=time.monotonic()
@@ -240,11 +170,24 @@ class Bot:
             return self.show(uid,s,0,fresh=True)
         if action=='stats':
             return self.say(uid,details(s.stats))
+        if action == 'insights':
+            if arg.strip():
+                return self.say(uid, 'Use /insights for this recap. To change dates, send the export with a new caption.')
+            return self.say(uid, insight_text(s.stats, sample=s.sample))
         if action=='awards':
             period_arg, page = award_request(arg)
             if period_arg:
                 return self.say(uid, 'Use /awards or /awards page 2 for this recap.')
             return self.say(uid,award_text(s.stats, page))
+        if action == 'language':
+            return self.say(uid, cards.language_text(s.stats))
+        if action == 'network':
+            def send_graph(image):
+                if self.sessions.get(uid) is s and s.expires > time.monotonic():
+                    self.api('sendPhoto', chat_id=uid, caption='Review names before forwarding.',
+                             files={'photo': ('network.jpg', 'image/jpeg', image)})
+            return self.jobs.submit(uid, lambda: cards.network_image(s.stats, s.sample),
+                                    send_graph, lambda text: self.say(uid, text))
         if action=='share':
             return self.api('sendPhoto',chat_id=uid,files={'photo':('summary.jpg','image/jpeg',s.images[9])})
         if action=='save':
@@ -295,22 +238,8 @@ class Bot:
             self.show(uid,s,int(target))
 
     def show_help(self, uid, topic='home', message_id=None):
-        topics = {'recap': RECAP_HELP, 'group': GROUP_HELP, 'privacy': PRIVACY}
-        if uid == self.owner:
-            topics['owner'] = OWNER_HELP
-        if topic in topics:
-            text = topics[topic]
-            rows = [[button('‹ Back to help', 'help:home')]]
-        else:
-            text = HELP
-            rows = [[button('Recap tools', 'help:recap'), button('Group setup', 'help:group')],
-                    [button('Privacy', 'help:privacy')]]
-            if uid == self.owner:
-                text += '\n\n/invite · Invite a friend'
-                rows[1].append(button('Friend access', 'help:owner'))
-            else:
-                text += '\n\n/leave · Leave the beta'
-        markup = {'inline_keyboard': rows}
+        username = self.groups.me['username'] if self.groups else None
+        text, markup = help_menu(topic, uid == self.owner, self.public, username)
         if message_id is None:
             return self.say(uid, text, reply_markup=markup)
         try:
@@ -327,8 +256,27 @@ class Bot:
         for book in (self.sessions,self.styles,self.last_use):
             book.pop(uid,None)
 
-    def access(self,uid,text):
+    def leave_public(self, uid):
+        self.clear_session(uid)
+        if self.groups:
+            with self.groups.db as db:
+                db.execute('DELETE FROM private_testers WHERE bot=? AND owner=? AND uid=?',
+                           (self.groups.me['id'], self.owner, uid))
+
+    def access(self, uid, cmd, arg):
         """Private beta invitation handling. All owner checks use Telegram sender IDs."""
+        if self.public:
+            if cmd == '/whoami' and uid == self.owner:
+                self.say(uid, f'Your Telegram user ID is {uid}.')
+                return False
+            if cmd in ('/invite', '/friends', '/whoami', '/revoke', '/cancelinvites'):
+                self.say(uid, 'Public access is open. Invitations and tester management are disabled.')
+                return False
+            if cmd == '/leave':
+                self.leave_public(uid)
+                self.say(uid, 'Private recap and any previous tester access cleared. Use /forgetme in each group.')
+                return False
+            return True
         if not self.groups or not self.owner:
             return uid==self.owner
         db=self.groups.db
@@ -338,13 +286,10 @@ class Bot:
             return [str(r[0]) for r in db.execute(
                 'SELECT uid FROM private_testers WHERE bot=? AND owner=? ORDER BY uid', scope)]
 
-        cmd,_,arg=text.partition(' ')
-        cmd=cmd.split('@')[0].lower()
-        arg=arg.strip()
         if uid==self.owner:
             if cmd=='/invite':
-                if len(testers())+len(self.invites)>=30:
-                    self.say(uid,'Beta limit of 30 testers and pending invites. Use /cancelinvites to clear unused links or /friends to manage access.')
+                if len(testers()) + len(self.invites) >= TESTER_LIMIT:
+                    self.say(uid,f'Beta limit of {TESTER_LIMIT} testers and pending invites. Use /cancelinvites to clear unused links or /friends to manage access.')
                     return False
                 code=secrets.token_urlsafe(20)
                 self.invites[code]=time.monotonic()+86400
@@ -361,7 +306,7 @@ class Bot:
                 return False
             if cmd=='/friends':
                 ids=testers()
-                self.say(uid,f'{len(ids)} testers · {len(self.invites)} pending · {30-len(ids)-len(self.invites)} spots left\n'
+                self.say(uid,f'{len(ids)} testers · {len(self.invites)} pending · {TESTER_LIMIT-len(ids)-len(self.invites)} spots left\n'
                          '/invite for a link · /cancelinvites to reset unused links · /revoke ID to remove one\n'+
                          ('\n'.join(ids) or 'No testers yet. Send /invite for a one-use link.'))
                 return False
@@ -407,6 +352,16 @@ class Bot:
                 self.say(uid,'Private beta. Ask the owner for a fresh invite link.')
         return False
 
+    def rate_limited(self, uid):
+        """Bound private command bursts, including callbacks, without writing a user registry."""
+        now = time.monotonic()
+        if uid not in self.bursts:
+            if len(self.bursts) >= 2048:
+                return True
+            self.bursts[uid] = [now + 10, 0]
+        self.bursts[uid][1] += 1
+        return self.bursts[uid][1] > 20
+
     def handle(self, update):
         self.expire()
         if self.groups and ('my_chat_member' in update or
@@ -418,25 +373,31 @@ class Bot:
         uid=actor.get('id')
         if not uid or actor.get('is_bot') or m.get('chat',{}).get('type')!='private' or m['chat']['id']!=uid:
             return
-        text=m.get('text','').strip()
+        text = '' if q else m.get('text', '').strip()
+        cmd, _, arg = parse_command(text)
         if self.pin:
             if not q and secrets.compare_digest(text.encode(),self.pin.encode()):
                 self.owner=uid
                 self.pin=None
                 print('Paired. To skip pairing next time set OWNER_ID='+str(uid),flush=True)
                 return self.show_help(uid)
-            if text.split(' ')[0]=='/start':
+            if cmd == '/start':
                 return self.say(uid,'The owner needs to finish setup. Never send a BotFather token here.')
             return
-        if not self.access(uid,'' if q else text):
+        if self.public and self.rate_limited(uid):
+            if cmd == '/clear':
+                self.clear_session(uid)
+            elif cmd == '/leave':
+                self.leave_public(uid)
+            return
+        if not self.access(uid, cmd, arg):
             return
         if q:
             return self.callback(uid,q)
-        cmd=text.split('@')[0].split(' ')[0]
         if cmd in ('/start','/help'):
             return self.show_help(uid)
-        if cmd in ('/album','/stats','/share','/save','/awards','/cards'):
-            return self.extras(uid,cmd[1:],text.partition(' ')[2])
+        if cmd in RECAP_COMMANDS:
+            return self.extras(uid, cmd[1:], arg)
         if cmd=='/clear':
             self.clear_session(uid)
             return self.say(uid,'Session cleared. You can delete uploads and cards separately in Telegram.')
@@ -446,12 +407,14 @@ class Bot:
             return self.api('sendDocument',chat_id=uid,caption='Open this seven-card recap in a desktop browser. Your JSON stays on your device.',
                         files={'document':('YapWrapped.html','text/html',(cards.ROOT/'offline.html').read_bytes())})
         if cmd in ('/export','/wrapped'):
-            return self.say(uid,EXPORT)
+            return self.say(uid, EXPORT.replace('19 MB', '6 MB, 50,000 messages') if self.public else EXPORT)
         if cmd=='/privacy':
-            return self.say(uid,PRIVACY)
+            return self.say(uid, PUBLIC_PRIVACY if self.public else PRIVACY)
         doc=m.get('document')
         if not doc and cmd!='/demo':
             return self.show_help(uid)
+        if self.public and uid not in self.sessions and len(self.sessions) >= SESSION_LIMIT:
+            return self.say(uid, 'Recap slots are full. Try again shortly or use /offline.')
         if uid in self.last_use:
             return self.say(uid,'Please wait a few seconds before starting another recap.')
         cap = m.get('caption', '')
@@ -462,10 +425,15 @@ class Bot:
     def prepare(self, doc, cap):
         try:
             if doc:
-                if not doc.get('file_name','').lower().endswith('.json') or doc.get('file_size',0)>LIMIT:
-                    raise InputError('Choose a single-chat JSON up to 19 MB. See /export or /offline.')
+                limit = PUBLIC_LIMIT if self.public else LIMIT
+                if not doc.get('file_name','').lower().endswith('.json') or doc.get('file_size',0)>limit:
+                    raise InputError(f'Choose a single-chat JSON up to {limit // 1_000_000} MB. See /export or /offline.')
                 period(cap)
-                stats = analyse(json.loads(self.api.download(doc['file_id'], LIMIT)), cap)
+                data = json.loads(self.api.download(doc['file_id'], limit))
+                if self.public and isinstance(data, dict) and len(data.get('messages', [])) > PUBLIC_MESSAGE_LIMIT:
+                    raise InputError('Choose an export with up to 50,000 messages or use /offline.')
+                stats = analyse(data, cap)
+                del data
             else:
                 stats = demo()
         except InputError:
@@ -476,6 +444,8 @@ class Bot:
         return stats, not doc, images
 
     def publish(self, uid, result):
+        if self.public and uid not in self.sessions and len(self.sessions) >= SESSION_LIMIT:
+            return self.say(uid, 'Recap slots are full. Try again shortly or use /offline.')
         stats, sample, images = result
         session = Session(stats, sample, secrets.token_hex(5), time.monotonic()+TTL,
                           mode=self.styles.get(uid,(0,))[0], images=images)
@@ -493,7 +463,14 @@ class Bot:
 
 
 def run():
-    api=Telegram((os.getenv('TELEGRAM_BOT_TOKEN') or getpass.getpass('Paste BotFather token here (hidden), then press Enter: ')).strip(),reuse=True)
+    access = os.getenv('YAP_ACCESS', 'public').strip().lower()
+    if access not in ('public', 'invite'):
+        raise SystemExit('Set YAP_ACCESS to public or invite.')
+    tracking = os.getenv('YAP_GROUPS', 'enabled').strip().lower()
+    if tracking not in ('enabled', 'paused'):
+        raise SystemExit('Set YAP_GROUPS to enabled or paused.')
+    token = (os.getenv('TELEGRAM_BOT_TOKEN') or getpass.getpass('Paste BotFather token here (hidden), then press Enter: ')).strip()
+    api = Telegram(token, reuse=True)
     owner=os.getenv('OWNER_ID','').strip()
     if owner and (not owner.isdecimal() or int(owner)==0):
         raise SystemExit('OWNER_ID must be a numeric Telegram user ID.')
@@ -507,9 +484,10 @@ def run():
     albums=os.getenv('YAP_VIEW','album').lower()!='buttons'
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='recap') as workers, \
             ThreadPoolExecutor(max_workers=2, thread_name_prefix='ack') as acks:
-        groups = Groups(path, me, api)
+        member_key = (os.getenv('YAP_MEMBER_KEY') or token).encode()
+        groups = Groups(path, me, api, member_key=member_key, paused=tracking == 'paused')
         bot = Bot(api, int(owner) if owner else None, pin, groups, albums=albums,
-                  ack_pool=acks, jobs=RecapQueue(workers))
+                  ack_pool=acks, jobs=RecapQueue(workers), public=access == 'public')
         try:
             poll(api, bot, username, pin, albums)
         finally:
@@ -517,11 +495,11 @@ def run():
 
 
 def poll(api, bot, username, pin, albums):
-    print('YapWrapped 2.3 beta -', 'Swipe albums' if albums else 'Button mode',flush=True)
+    print('YapWrapped -', 'Public access' if bot.public else 'Invite only', flush=True)
     print('Open https://t.me/'+username,flush=True)
     if pin:
         print('Send this pairing code to your bot once: '+pin,flush=True)
-    print('Then send /demo. For live groups use /track. Keep this window open. Ctrl+C stops the bot.',flush=True)
+    print('Try /demo. For groups use /track then /join. Ctrl+C stops the bot.', flush=True)
     offset=0
     while True:
         bot.expire()
@@ -557,6 +535,8 @@ def poll(api, bot, username, pin, albums):
 
 
 if __name__=='__main__':
+    if os.name == 'posix':
+        os.umask(0o077)
     p=argparse.ArgumentParser()
     p.add_argument('--demo',action='store_true')
     p.add_argument('--local',type=Path,help='Path to a Telegram single-chat JSON')
@@ -570,6 +550,9 @@ if __name__=='__main__':
         folder=Path('preview' if not args.local else 'local-'+secrets.token_hex(3))
         with ZipFile(BytesIO(cards.album(s,not args.local))) as archive:
             archive.extractall(folder)
+            (folder / 'Language.txt').write_text(cards.language_text(s), encoding='utf8')
+            if s['links']:
+                (folder / 'Network.jpg').write_bytes(cards.network_image(s, not args.local))
             if args.demo and not args.local:
                 # Only embed this run's fictional images, never files from the working folder.
                 photos = ''.join('<img src="data:image/jpeg;base64,' +

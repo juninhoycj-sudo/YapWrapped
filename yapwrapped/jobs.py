@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from concurrent.futures import Future
 from typing import Callable
 
-from yapwrapped.stats import InputError
+from yapwrapped.activity import InputError
 from yapwrapped.telegram_api import APIError
 
 
@@ -15,6 +15,8 @@ class Job:
     say: Callable
     started: float
     cancelled: bool = False
+    preparing: float = 0
+    ready: float = 0
 
 
 class RecapQueue:
@@ -37,7 +39,14 @@ class RecapQueue:
                 say(str(error))
         else:
             job = Job(None, deliver, say, time.monotonic())
-            job.future = self.executor.submit(lambda: None if job.cancelled else prepare())
+            def work():
+                if job.cancelled:
+                    return None
+                job.preparing = time.monotonic()
+                result = prepare()
+                job.ready = time.monotonic()
+                return result
+            job.future = self.executor.submit(work)
             self.pending[chat] = job
         return True
 
@@ -55,8 +64,11 @@ class RecapQueue:
             if job.cancelled:
                 continue
             try:
+                delivering = time.monotonic()
                 job.deliver(job.future.result())
-                print(f'Recap completed in {time.monotonic()-job.started:.2f}s', flush=True)
+                print(f'Recap completed - queue={job.preparing-job.started:.2f}s '
+                      f'prepare={job.ready-job.preparing:.2f}s poll={delivering-job.ready:.2f}s '
+                      f'delivery={time.monotonic()-delivering:.2f}s', flush=True)
                 continue
             except InputError as error:
                 message = str(error)

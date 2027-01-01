@@ -1,13 +1,17 @@
-"""Single-chat Telegram Desktop exports. Only aggregates leave analyse()."""
-import calendar
-from yapwrapped.awards import AWARDS
-from yapwrapped.signals_v2 import tags, phrases, highlights, bot_sender, sender_id, sender_name, excluded_ids, NOISE
+"""Single-chat Telegram exports and live group metadata. Only aggregates leave analyse()."""
 import random
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
+from itertools import pairwise
 from statistics import median
+
+from yapwrapped.activity import InputError, activity_stats, period
+from yapwrapped.awards import AWARDS
+from yapwrapped.signals_v2 import (
+    NOISE, bot_sender, excluded_ids, highlights, phrases, sender_id, sender_name, tags,
+)
 
 STOP = set("""the that this for and have your with just like what there from when then
 they about will dont know want some only been very more also really here https http
@@ -18,26 +22,6 @@ EMOJI = re.compile(r'[\U0001F1E6-\U0001F1FF]{2}|[0-9#*]\ufe0f?\u20e3|' + BASE + 
 LINK = re.compile(r'(?:https?://|www\.|@)\S+', re.I)
 WORD = re.compile(r'[^\W\d_]+')
 LIMIT = 19_000_000
-
-
-class InputError(ValueError):
-    pass
-
-
-def period(caption):
-    s = caption.strip()
-    if s.lower() in ('', 'all'):
-        return date.min, date.max
-    try:
-        if re.fullmatch(r'\d{4}', s):
-            return date(int(s), 1, 1), date(int(s), 12, 31)
-        if re.fullmatch(r'\d{4}-\d{2}-\d{2} +\d{4}-\d{2}-\d{2}', s):
-            a, b = map(date.fromisoformat, s.split())
-            if a <= b:
-                return a, b
-    except ValueError:
-        pass
-    raise InputError('Use a year like 2026, two dates like 2026-01-01 2026-06-30, or no caption.')
 
 
 def clean(s):
@@ -53,22 +37,111 @@ def text_of(value):
     return ''
 
 
+class Vocabulary:
+    """Bound distinct terms per export. Live recaps never receive chat text."""
+
+    def __init__(self):
+        self.words = Counter()
+        self.emojis = Counter()
+        self.phrases = Counter()
+        self.first_author = {}
+
+    def add(self, text, who):
+        text = LINK.sub(' ', text)
+        for match in EMOJI.finditer(text):
+            emoji = match.group()
+            if len(emoji) <= 16 and (len(self.emojis) < 12_000 or emoji in self.emojis):
+                self.emojis[emoji] += 1
+        for phrase in sorted(phrases(text)):
+            if len(self.phrases) < 60_000 or phrase in self.phrases:
+                self.phrases[phrase] += 1
+                if self.first_author.setdefault(phrase, who) != who:
+                    self.first_author[phrase] = None
+        for match in WORD.finditer(text.casefold()):
+            token = match.group()
+            if 3 <= len(token) <= 28 and token not in STOP and token not in NOISE:
+                if len(self.words) < 80_000 or token in self.words:
+                    self.words[token] += 1
+
+    def summary(self):
+        phrase, count = max(
+            ((k, v) for k, v in self.phrases.items() if v >= 2),
+            key=lambda item: item[1] * (1.15 if item[0].count(' ') == 2 else 1),
+            default=('', 0),
+        )
+        shared = Counter({key: self.phrases[key] for key, author in self.first_author.items() if author is None})
+        return dict(shared=shared.most_common(5), emoji=self.emojis.most_common(3), words=self.words.most_common(4),
+                    phrase=phrase, phrase_n=count)
+
+
+def _label_namesakes(names):
+    repeated = Counter(names.values())
+    seen = Counter()
+    for who, name in names.items():
+        if repeated[name] > 1:
+            seen[name] += 1
+            names[who] = f'{name} · {seen[name]}'
+
+
+def _turn_stats(rows, names):
+    """Count consecutive messages and handoffs, including evidence for awards."""
+    opens, doubles, fast, relay = Counter(), Counter(), Counter(), Counter()
+    gaps, turns = [], defaultdict(list)
+    longest = 0
+    breaker = None
+    chain = best = 1
+    solo = rows[0][1]
+    for (prev, before), (stamp, who) in pairwise(rows):
+        gap = int((stamp - prev).total_seconds())
+        if gap > longest:
+            longest, breaker = gap, who
+        chain = chain + 1 if before == who and gap <= 60 else 1
+        if chain > best:
+            best, solo = chain, who
+        if gap >= 6 * 3600:
+            opens[who] += 1
+        elif before != who:
+            if gap <= 300:
+                relay[tuple(sorted((who, before)))] += 1
+            if gap <= 10:
+                fast[who] += 1
+            gaps.append(gap)
+            turns[who].append(gap)
+        elif gap <= 60:
+            doubles[who] += 1
+
+    duo = None
+    if relay:
+        (a, b), amount = relay.most_common(1)[0]
+        duo = names[a], names[b], amount
+    speeds = [(names[k], median(v)) for k, v in turns.items() if len(v) >= 3]
+    speeds.sort(key=lambda item: item[1])
+    # Keep a small graph for display. The full set of sender pairs stays transient.
+    links = [(names[a], names[b], n) for (a, b), n in relay.most_common(12) if n >= 3]
+    summary = dict(
+        silence=longest if len(rows) > 1 else None, breaker=names.get(breaker, ''),
+        delay=median(gaps) if gaps else None, samples=len(gaps), speed=speeds[:3],
+        solo=names[solo], chain=best, duo=duo, links=links,
+        opens=opens.total(), doubles=doubles.total(), fast=fast.total(),
+    )
+    return summary, opens, doubles, fast
+
+
 def analyse(data, caption='', *, live=False):
     start, end = period(caption)
     if not isinstance(data, dict) or not isinstance(data.get('messages'), list):
         raise InputError('Choose result.json exported from one chat. Account-wide archives are unsupported.')
     names, rows = {}, []
-    counts, days, types, words, emojis, pairs = (Counter() for _ in range(6))
-    night, stickers, voice, opens, doubles = (Counter() for _ in range(5))
-    hours, week = [0]*24, [0]*7
-    chars = replies = forwards = 0
+    counts, types = Counter(), Counter()
+    night, stickers, voice = Counter(), Counter(), Counter()
+    vocabulary = Vocabulary()
+    chars = replies = forwards = ignored = 0
+    habits = defaultdict(Counter)
     block = excluded_ids()
     if not live:
         # Some exports only mark the bot on a subset of its messages.
         block.update(uid for m in data['messages'] if isinstance(m, dict)
                      and m.get('type') == 'message' and (uid := sender_id(m)) and bot_sender(m))
-    ignored=0
-    habits=defaultdict(Counter)
     for m in data['messages']:
         if not isinstance(m, dict) or m.get('type') != 'message':
             continue
@@ -90,9 +163,6 @@ def analyse(data, caption='', *, live=False):
         names.setdefault(who, name)
         rows.append((t, who))
         counts[who] += 1
-        days[t.date()] += 1
-        hours[t.hour] += 1
-        week[t.weekday()] += 1
         if t.hour < 5:
             night[who] += 1
         kind = m.get('media_type')
@@ -104,113 +174,40 @@ def analyse(data, caption='', *, live=False):
             voice[who] += 1
         replies += 'reply_to_message_id' in m
         forwards += 'forwarded_from' in m
-        text = text_of(m.get('text'))
         if live:
             # Older databases can contain retired activity labels.
             flags = (flag for flag in m['_flags'] if flag in AWARDS)
-            chars+=m['_length']
+            chars += m['_length']
         else:
-            flags=tags(text)
-            chars+=len(text)
+            text = text_of(m.get('text'))
+            flags = tags(text)
+            chars += len(text)
+            vocabulary.add(text, who)
         for title in flags:
-            habits[title][who]+=1
-        if live:
-            continue
-        text = LINK.sub(' ', text)
-        for match in EMOJI.finditer(text):
-            e=match.group()
-            if len(e)<=16 and (len(emojis)<12000 or e in emojis):
-                emojis[e]+=1
-        for phrase in sorted(phrases(text)):
-            if len(pairs)<60000 or phrase in pairs:
-                pairs[phrase]+=1
-        for match in WORD.finditer(text.casefold()):
-            token = match.group()
-            if 3 <= len(token) <= 28 and token not in STOP and token not in NOISE:
-                if len(words) < 80000 or token in words:
-                    words[token] += 1
-    if not rows:
-        raise InputError('No dated messages in that period. Try another year or export.')
-    rows.sort(key=lambda row: row[0])
-    # Keep namesakes distinct without displaying Telegram IDs.
-    repeated = Counter(names.values())
-    seen = Counter()
-    for who, name in names.items():
-        if repeated[name] > 1:
-            seen[name] += 1
-            names[who] = f'{name} · {seen[name]}'
+            habits[title][who] += 1
 
+    rows.sort(key=lambda row: row[0])
+    activity = activity_stats(stamp for stamp, _ in rows)
+    _label_namesakes(names)
     active_days, last_seen = Counter(), {}
-    for t, who in rows:
-        if last_seen.get(who) != t.date():
+    for stamp, who in rows:
+        if last_seen.get(who) != stamp.date():
             active_days[who] += 1
-            last_seen[who] = t.date()
-    gaps, turns = [], defaultdict(list)
-    longest = 0
-    breaker=None
-    relay=Counter()
-    fast=Counter()
-    chain=best=1
-    solo=rows[0][1]
-    for i in range(1, len(rows)):
-        prev, before = rows[i-1]
-        t, who = rows[i]
-        gap = int((t-prev).total_seconds())
-        if gap>longest:
-            longest=gap
-            breaker=who
-        chain=chain+1 if before==who and gap<=60 else 1
-        if chain>best:
-            best,solo=chain,who
-        if gap >= 21600:
-            opens[who] += 1
-        elif before != who:
-            if gap<=300:
-                relay[tuple(sorted((who,before)))]+=1
-            if gap<=10:
-                fast[who]+=1
-            gaps.append(gap)
-            turns[who].append(gap)
-        elif gap <= 60:
-            doubles[who] += 1
-    run = streak = 0
-    last_day = None
-    for day in sorted(days):
-        run = run+1 if last_day and (day-last_day).days == 1 else 1
-        streak = max(streak, run)
-        last_day = day
-    first, last = min(days), max(days)
-    peak, peak_n = days.most_common(1)[0]
-    habits.update({'Chat reviver':opens,'Night owl':night,'Double texter':doubles,
-                   'Sticker dealer':stickers,'Voice note DJ':voice,'Quick draw':fast})
-    awards = highlights(counts, names, habits, active_days)
-    duo=None
-    if relay:
-        (a,b),amount=relay.most_common(1)[0]
-        duo=(names[a],names[b],amount)
-    top_phrase=max(((k,v) for k,v in pairs.items() if v>=2),
-                   key=lambda item:item[1]*(1.15 if item[0].count(' ')==2 else 1),default=('',0))
-    spotlight=[]
-    for title,c in habits.items():
-        if title in ('Night owl','Chat reviver','Double texter','Quick draw') or not c:
-            continue
-        spotlight.append((title,sum(c.values())))
-    spotlight.sort(key=lambda x:-x[1])
-    return dict(total=len(rows), people=len(names), days=len(days), span=(last-first).days+1,
-                year=str(first.year) if first.year==last.year else f'{first.year}–{last.year}',
-                first=first.isoformat(), last=last.isoformat(), peak=peak.isoformat(), peak_n=peak_n,
-                hour=hours.index(max(hours)), hours=hours, weekday=calendar.day_name[week.index(max(week))],
-                leaders=[(names[k], v) for k,v in counts.most_common(5)], streak=streak,
-                silence=longest if len(rows)>1 else None, delay=median(gaps) if gaps else None,
-                samples=len(gaps), speed=[(names[k], median(v)) for k,v in sorted(
-                    turns.items(), key=lambda x: median(x[1])) if len(v)>=3][:3],
-                opens=sum(opens.values()), doubles=sum(doubles.values()), night=sum(night.values()),
-                stickers=sum(stickers.values()), voice=sum(voice.values()), videos=types['video_file'],
-                replies=replies, forwards=forwards, chars=chars, emoji=emojis.most_common(3),
-                words=words.most_common(4), phrase=top_phrase[0],phrase_n=top_phrase[1],
-                solo=names[solo],chain=best,breaker=names.get(breaker,''),duo=duo,ignored=ignored,
-                live=live,spotlight=spotlight,fast=sum(fast.values()),
-                awards=awards)
+            last_seen[who] = stamp.date()
+
+    turns, opens, doubles, fast = _turn_stats(rows, names)
+    habits.update({'Chat reviver': opens, 'Night owl': night, 'Double texter': doubles,
+                   'Sticker dealer': stickers, 'Voice note DJ': voice, 'Quick draw': fast})
+    hidden = {'Night owl', 'Chat reviver', 'Double texter', 'Quick draw'}
+    spotlight = [(title, c.total()) for title, c in habits.items() if title not in hidden and c]
+    spotlight.sort(key=lambda item: -item[1])
+    return dict(
+        **activity, **turns, **vocabulary.summary(),
+        people=len(names), leaders=[(names[k], v) for k, v in counts.most_common(5)],
+        night=night.total(), stickers=stickers.total(), voice=voice.total(), videos=types['video_file'],
+        replies=replies, forwards=forwards, chars=chars, ignored=ignored, live=live,
+        spotlight=spotlight, awards=highlights(counts, names, habits, active_days),
+    )
 
 
 def demo():

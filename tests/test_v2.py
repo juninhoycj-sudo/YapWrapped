@@ -68,7 +68,7 @@ class Tracking(unittest.TestCase):
         self.path=Path(self.tmp.name)/'demo.sqlite'
         self.me={'id':999,'username':'ReplayBot','can_read_all_group_messages':True}
         self.calls=[]
-        self.g=Groups(self.path,self.me,self.call)
+        self.g=Groups(self.path,self.me,self.call,member_key=b'test')
         self.seq=0
 
     def tearDown(self):
@@ -103,6 +103,8 @@ class Tracking(unittest.TestCase):
     def test_storage(self):
         self.send('pre-consent')
         self.send('/track@ReplayBot')
+        self.send('before joining')
+        self.send('/join')
         m=self.send('supper tonight? confidential-text')
         self.g.handle({'message':m})
         self.send('bot spam',uid=222,bot=True)
@@ -111,16 +113,19 @@ class Tracking(unittest.TestCase):
         self.send('/stop',uid=4)
         self.g.db.close()
         self.assertNotIn(b'confidential-text',self.path.read_bytes())
-        self.g=Groups(self.path,self.me,self.call)
+        self.g=Groups(self.path,self.me,self.call,member_key=b'test')
         rows=self.g.dataset(-100)['messages']
         self.assertEqual(len(rows),1)
-        self.assertIn('Supper planner',rows[0]['_flags'])
+        self.assertEqual(rows[0]['_flags'], [])
+        self.assertNotIn('Person1', str(rows))
         self.assertFalse(self.g.dataset(-101)['messages'])
         self.send('/stop')
         self.assertFalse(self.g.dataset(-100)['messages'])
 
     def test_album(self):
         self.send('/track')
+        self.send('/join')
+        self.send('/join', uid=2)
         self.send('supper?')
         self.send('on my way',uid=2)
         self.send('/wrapped',uid=2)
@@ -136,7 +141,9 @@ class Tracking(unittest.TestCase):
 
     def test_retention(self):
         self.send('/track')
+        self.send('/join')
         self.send('today')
-        with patch('yapwrapped.groups.time.time',return_value=time.time()+367*86400):
+        self.assertEqual(len(self.g.dataset(-100)['messages']), 1)
+        with patch('yapwrapped.groups.time.time',return_value=time.time()+31*86400):
             self.g.sweep()
         self.assertFalse(self.g.dataset(-100)['messages'])

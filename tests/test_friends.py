@@ -16,7 +16,7 @@ class TestInvites(unittest.TestCase):
 
     def open(self,owner=1):
         info={'username':'TestBot','id':48}
-        self.g=Groups(Path(self.tmp.name)/'db.sqlite3',info,self.api)
+        self.g=Groups(Path(self.tmp.name)/'db.sqlite3',info,self.api,member_key=b'test')
         self.addCleanup(self.g.db.close)
         self.bot=Bot(self.api,owner=owner,groups=self.g)
 
@@ -78,6 +78,7 @@ class TestInvites(unittest.TestCase):
         self.assertNotIn('help:owner',str(self.calls[-1]))
         self.assertEqual(friend,self.open_help_topic(2,'owner'))
         self.assertIn('/save',self.open_help_topic(2,'recap'))
+        self.assertIn('/insights',self.open_help_topic(2,'recap'))
         self.assertIn('/wrapped',self.open_help_topic(2,'group'))
         self.assertIn('Telegram',self.open_help_topic(2,'privacy'))
         self.assertEqual(friend,self.open_help_topic(2,'home'))
@@ -95,6 +96,7 @@ class TestInvites(unittest.TestCase):
         text = self.calls[-1][1]['text']
         self.assertIn('/track',text)
         self.assertIn('/wrapped',text)
+        self.assertIn('/insights',text)
         self.assertNotIn('/invite',text)
         self.assertIsNone(self.g.db.execute('SELECT 1 FROM groups').fetchone())
 

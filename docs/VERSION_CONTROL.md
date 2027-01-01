@@ -15,13 +15,18 @@ In PowerShell from the project root, after [initial setup](../README.md#start-th
 
 The Python suite uses simulated Telegram calls and temporary databases. Expected failure diagnostics accompany passing tests. Node is optional and only used for browser logic checks. The benchmark measures five local runs of a synthetic 20,000-message chat with 20 senders, including JPEG and ZIP creation. It excludes network time.
 
-## Pilot progress
+## Public release progress
 
-- [x] Invite-only private testers, one-use links, cancellation, revocation and isolated sessions.
+See the [roadmap](ROADMAP.md) for the proposed release checks, feature priorities and local ML evaluation.
+
+- [x] Public private-chat access by default, optional invite-only mode and isolated sessions.
+- [x] Individual group enrollment, scoped aliases, 30-day expiry, erasure and host pause.
+- [x] Local checks for private reports, network diagrams, language analysis and paused legacy groups.
+- [x] Offline GitHub Actions workflow configured for pushes and pull requests. Check its first remote run separately.
 - [x] One award per human participant, additional award pages and a complete list for longer exports.
 - [x] Two preparation workers, six running or queued jobs total and one per chat. Downloads, analysis, rendering and ZIP creation can run in the background. SQLite writes and Telegram delivery remain on the polling thread.
 - [x] Simulate concurrent groups, upload bursts, clear and revoke during work, retention, restart and group deletion.
-- [ ] Run the [friend pilot](FRIENDS.md) and [group pilot](GROUPS.md) in Telegram. Record device, recap time, navigation and feedback without collecting exports or invite links.
+- [ ] Run the [public launch checks](RAILWAY.md) and [group walkthrough](GROUPS.md) in Telegram. Record device, recap time, navigation and feedback without collecting exports or invite links.
 - [ ] Measure delivery time on the target host. Watch slow Telegram calls, retry handling, memory use and queue saturation. Test restart, storage recovery and error alerts before widening access.
 - [ ] Review group permissions and deletion when the bot is offline before a broader release.
 

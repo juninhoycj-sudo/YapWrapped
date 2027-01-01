@@ -18,7 +18,7 @@ class Pilot(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.api = Fake()
         info = {'id': 12, 'username': 'pilotbot', 'can_read_all_group_messages': True}
-        self.groups = Groups(Path(tmp.name)/'groups.db', info, self.api)
+        self.groups = Groups(Path(tmp.name)/'groups.db', info, self.api, member_key=b'test')
         self.addCleanup(self.groups.db.close)
         pool = ThreadPoolExecutor(max_workers=2)
         self.addCleanup(pool.shutdown)
@@ -41,18 +41,47 @@ class Pilot(unittest.TestCase):
         self.assertFalse(self.jobs.pending)
 
     @patch.object(Groups, 'admin', return_value=True)
+    def test_insights_snapshot_and_cancellation(self, _):
+        for chat in (-5, -6):
+            self.send(chat, '/track', sender=1)
+            self.send(chat, '/join', sender=2)
+            self.send(chat, '/join', sender=3)
+            self.send(chat, 'hello', sender=2)
+            self.send(chat, '/insights', sender=1)
+            self.send(chat, 'later', sender=3)
+        self.send(-5, '/stop', sender=1)
+        self.finish()
+        reports = [p for _, p in self.api.calls if 'Chat rhythm' in p.get('text', '')]
+        self.assertEqual([p['chat_id'] for p in reports], [-6])
+        self.assertIn('1 message · 1 active day', reports[0]['text'])
+
+    @patch.object(Groups, 'admin', return_value=True)
+    def test_forgetme_discards_pending_report(self, _):
+        self.send(-9, '/track', sender=1)
+        self.send(-9, '/join', sender=2)
+        self.send(-9, 'first', sender=2)
+        self.send(-9, '/insights', sender=1)
+        self.send(-9, '/forgetme', sender=2)
+        self.finish()
+        self.assertFalse(self.groups.dataset(-9)['messages'])
+        self.assertFalse(any('Chat rhythm' in p.get('text', '') for _, p in self.api.calls))
+
+    @patch.object(Groups, 'admin', return_value=True)
     def test_groups_and_stop(self, _):
         for chat in (-5,-6):
             self.send(chat, '/track', sender=1)
+            self.send(chat, '/join', sender=-chat)
+            self.send(chat, '/join', sender=7)
             self.send(chat, 'hey', sender=-chat)
             self.send(chat, '/awards', sender=1)
             self.send(chat, 'later', sender=7)
         self.finish()
         for chat in (-5,-6):
             reply = next(p['text'] for _,p in reversed(self.api.calls) if p['chat_id']==chat)
-            self.assertIn(f'Person {-chat}',reply)
-            self.assertNotIn('Person 7',reply)
-            self.assertEqual(reply.count('Person'),1)
+            start = self.groups.db.execute('SELECT start FROM groups WHERE chat=?', (chat,)).fetchone()[0]
+            self.assertIn(self.groups.code(chat, start, -chat)[1:7].upper(), reply)
+            self.assertNotIn(self.groups.code(chat, start, 7)[1:7].upper(), reply)
+            self.assertEqual(reply.count('Member '), 1)
         self.send(-5,'/awards',sender=1)
         self.assertIn('wait', self.api.calls[-1][1]['text'])
         self.send(-5,'/wrapped',sender=1)

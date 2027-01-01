@@ -1,15 +1,18 @@
 # YapWrapped
 
-Turn a Telegram conversation into ten swipeable cards. Start with the fictional chat, or use an export with everyone’s permission.
+Turn a Telegram conversation into swipeable cards, a conversation map and activity reports. Start with a fictional chat or an export with everyone’s permission.
+
+**Access changes on deployment.** The launcher defaults to public private-chat access. Anyone can start without an invitation. Set `YAP_ACCESS=invite` to keep private testing restricted. Group tracking is separate. Earlier pilot groups pause until an admin resets them. Read the [rollout checklist](docs/RAILWAY.md) before updating a connected branch.
 
 | I want to… | Open or run |
 | --- | --- |
 | View the ten demo cards | [YapWrapped-Demo.html](preview/YapWrapped-Demo.html) in your browser. Generate it with `python bot.py --demo` on a fresh checkout. |
 | Start the bot on Windows | [Start-Windows.bat](Start-Windows.bat) |
 | Run while my PC is off | [Connect GitHub to Railway](docs/RAILWAY.md) |
-| Invite a friend | [Friend testing guide](docs/FRIENDS.md) |
+| Run invite-only testing | [Friend testing guide](docs/FRIENDS.md) |
 | Try a JSON file without uploading | [Offline browser tool](yapwrapped/offline.html) for seven cards, or the local Python command below for ten |
-| Run a group pilot | [Group setup and privacy](docs/GROUPS.md) |
+| Start an opt-in group | [Group setup and privacy](docs/GROUPS.md) |
+| See what’s next | [Roadmap and analytics experiments](docs/ROADMAP.md) |
 | Work on the bot | [Development and release notes](docs/VERSION_CONTROL.md) |
 
 ## Start the bot
@@ -17,7 +20,7 @@ Turn a Telegram conversation into ten swipeable cards. Start with the fictional 
 1. Install Python 3.12. Get your bot token from [BotFather](https://t.me/BotFather). Keep it private.
 2. Double-click **Start-Windows.bat**. It installs Pillow when needed. Paste the token at the hidden terminal prompt. Keep the window open.
 3. Open the bot link shown in the terminal. Send your own bot the short pairing code printed there. Only send the pairing code in Telegram.
-4. Send `/demo`. Swipe through the album or send `/cards` for buttons. Use `/invite` to invite one friend. Stop polling with Ctrl+C.
+4. Send `/demo`. Swipe through the album or send `/cards` for buttons. Share the bot link when ready. Stop polling with Ctrl+C.
 
 On macOS or Linux run `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt` and `.venv/bin/python bot.py`. Only one process should poll a token.
 
@@ -25,8 +28,24 @@ On macOS or Linux run `python3 -m venv .venv`, then `.venv/bin/python -m pip ins
 
 In Telegram Desktop, open one chat, select **Export chat history**, deselect media and choose JSON. Only process chats you have permission to use. Account-wide archives are unsupported.
 
-- **Telegram** — Send `result.json` privately to the bot, up to 19 MB. Leave the caption empty for all dates, use a year like `2026`, or enter two inclusive dates like `2026-01-01 2026-06-30`. Telegram and the bot host handle the file.
+- **Telegram** — Send `result.json` privately to the bot, up to 6 MB and 50,000 entries in public mode or 19 MB in invite mode. Leave the caption empty for all dates, use a year like `2026`, or enter two inclusive dates like `2026-01-01 2026-06-30`. Telegram and the bot host handle the file.
 - **Local** — Run `python bot.py --local "/path/to/result.json" --period 2026`. Omit `--period` for the whole chat. Results go in a new private `local-*` folder. No token is needed. On Windows substitute `.\.venv\Scripts\python.exe` for `python`.
+
+## Start a group
+
+Press **Add to a group** in the public bot. An admin enables `/track`, then each participant chooses `/join`. Send `/me` in the group for private stats or `/forgetme` to erase your records. The new tracker uses group-specific aliases and a rolling 30-day window. See [group setup and privacy](docs/GROUPS.md).
+
+## Explore interactions and language
+
+Try `/demo`, then `/network` and `/language`. A [conversation map](preview/Network.jpg) shows quick changes of speaker. The [language report](preview/Language.txt) highlights phrases used by at least two people. Language analysis runs on private exports and the fictional demo only. Generate both locally with `python bot.py --demo`. Local exports also include the map when there are enough interactions.
+
+## Find your chat’s rhythm
+
+Send `/demo` followed by `/insights`. In the fictional chat, a typical active day has 37 messages. The busiest ten minutes alone contain 30. Try it with your latest private recap to find your own busiest stretch and recurring weekly hour.
+
+Chats spanning at least 30 days also get two consecutive 14-day totals, ending the day before the last observed message. Gaps in the export or tracking can lower these totals. See [how insights are calculated](docs/ROADMAP.md#chat-rhythm).
+
+`/save` and local Python recaps include `Insights.txt`. Run `python bot.py --demo` to create [the sample report](preview/Insights.txt) without a token. Reports omit names and message text but include dates and times. Review before sharing.
 
 ## Find your award
 
@@ -40,16 +59,17 @@ Live tracking skips bot accounts, sender chats and commands. Exports use flags, 
 
 ## Private commands
 
-Use `/help` for the quick menu. Tap **Recap tools**, **Group setup** or **Privacy** for details. The owner can also open **Friend access**. In groups, `/help` only shows group commands.
+Use `/help` for the quick menu. Tap **Recap tools**, **Group setup** or **Privacy** for details. In invite mode the owner can also open **Friend access**. In groups, `/help` only shows group commands.
 
 | Command | Result |
 | --- | --- |
 | `/demo`, `/export`, `/offline` | Sample recap, export instructions, browser tool |
 | `/album`, `/cards`, `/settings` | Swipe, navigate with buttons, change caption style |
-| `/awards`, `/stats` | Award evidence and additional statistics |
+| `/awards`, `/stats`, `/insights` | Award evidence, detailed counts and activity patterns |
+| `/network`, `/language` | Speaker changes and shared phrases from the current recap |
 | `/share` | Summary image without names or chat words |
-| `/save` | Ten JPEGs. For more than four people, also a complete text list and extra award images through person 40. Local Python exports use the same layout. |
-| `/clear`, `/privacy`, `/leave` | Clear a recap, read data handling details, or leave the beta |
+| `/save` | Ten JPEGs and `Insights.txt`. For more than four people, also a complete text list and extra award images through person 40. Local Python exports use the same layout. |
+| `/clear`, `/privacy`, `/leave` | Clear a recap, read data handling details, or erase previous tester access |
 
 Private recaps and images stay in memory for 30 minutes or until replaced, cleared or restarted. In-progress work may finish after cancellation, but its result is discarded. Telegram copies and locally generated files must be deleted separately. Review images before forwarding. Only the fictional demo is designed for unrestricted sharing.
 

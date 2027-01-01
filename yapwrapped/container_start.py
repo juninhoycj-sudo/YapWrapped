@@ -7,6 +7,8 @@ import sys
 def start():
     if not os.environ.get('TELEGRAM_BOT_TOKEN', '').strip():
         raise SystemExit('Set TELEGRAM_BOT_TOKEN in the service variables, then deploy.')
+    if not os.environ.get('OWNER_ID', '').strip():
+        raise SystemExit('Set OWNER_ID before deploying. Pairing codes are only for local use.')
     if os.getuid() == 0:
         # Railway mounts volumes as root. Touch only the app directory and
         # existing SQLite files, never unrelated entries on a reused volume.
