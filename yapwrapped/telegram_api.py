@@ -25,6 +25,7 @@ def classify(description):
         'unchanged message':('message is not modified','message_not_modified'),
         'uneditable message':("message can't be edited",'message to edit not found','message_id_invalid','message identifier is not specified','message edit time expired'),
         'invalid photo reference':('wrong file identifier','wrong remote file','file_id_invalid','file reference','file_reference','wrong file_id','invalid file id','wrong type of the web page content'),
+        'file too large':('file is too big','file is too large'),
         'invalid media':('failed to get http url','photo_invalid','image_process_failed','wrong type of file','media_empty','media not found','failed to get the file'),
         'bad request format':("can't parse",'cannot parse','can’t parse','field is required','must be non-empty'),
         'caption length':('caption is too long',),
@@ -120,12 +121,12 @@ class Telegram:
     def download(self, file_id, limit):
         info=self('getFile',file_id=file_id)
         if info.get('file_size',0)>limit:
-            raise ValueError()
+            raise APIError(400, method='getFile', description='file is too big')
         try:
             with urllib.request.urlopen(self._files+info['file_path'],timeout=60) as response:
                 raw=response.read(limit+1)
         except (OSError, HTTPException):
             raise APIError(0) from None
         if len(raw)>limit:
-            raise ValueError()
+            raise APIError(400, method='getFile', description='file is too big')
         return raw

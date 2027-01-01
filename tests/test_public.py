@@ -1,6 +1,5 @@
 """Exercise the public entry point and privacy boundaries without Telegram credentials."""
 import io
-import json
 import os
 import sqlite3
 import tempfile
@@ -61,10 +60,9 @@ class PublicBot(unittest.TestCase):
 
     def test_limits_reject_before_processing(self):
         with patch.object(self.api, 'download', side_effect=AssertionError):
-            result = self.send(document={'file_id': 'xx', 'file_name': 'file.json', 'file_size': 6_000_001})
-            self.assertIn('6 MB', result['text'])
-        self.api.raw = json.dumps({'messages': [None]*50_001}).encode()
-        self.assertIn('50,000', self.send(uid=78, document={'file_id': 'x', 'file_name': 'f.json'})['text'])
+            result = self.send(document={'file_id': 'xx', 'file_name': 'file.json', 'file_size': 20_000_001})
+            self.assertIn('20 MB', result['text'])
+            self.assertIn('ZIP', result['text'])
         with patch('bot.SESSION_LIMIT', 0):
             self.assertIn('slots are full', self.send('/demo', uid=79)['text'])
 

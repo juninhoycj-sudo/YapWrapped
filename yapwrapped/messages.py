@@ -1,5 +1,6 @@
 """Telegram help, text summaries and inline keyboards."""
 from yapwrapped import cards
+from yapwrapped.uploads import JSON_MB, MESSAGE_LIMIT, SENDER_LIMIT, UPLOAD_MB
 
 HELP = """✳ YapWrapped
 
@@ -59,13 +60,13 @@ OWNER_HELP = """✳ Friend access
 
 Unused links expire after 24 hours or a restart."""
 
-EXPORT = """In Telegram Desktop, open one chat → ⋮ → Export chat history. Deselect media and choose machine-readable JSON.
+EXPORT = f"""In Telegram Desktop, open one chat → ⋮ → Export chat history. Deselect media and choose machine-readable JSON.
 
-Send result.json here (up to 19 MB). Only upload chats with permission. Telegram and the bot host process the file. Use /offline to keep it on your device.
+Send result.json here up to {UPLOAD_MB} MB. Larger chat? Compress just result.json into a ZIP. Send the ZIP up to {UPLOAD_MB} MB, with up to {JSON_MB} MB of JSON inside. Leave media files out. Stickers, voice notes and videos count when listed in the JSON.
 
-Leave the caption blank for all dates, or add a year (2026) or a date range (2026-01-01 2026-06-30).
+Leave the caption blank for all dates, or add a year (2026) or a date range (2026-01-01 2026-06-30). Up to {MESSAGE_LIMIT:,} messages from {SENDER_LIMIT:,} senders in the selected period.
 
-Only messages in the export count toward the recap."""
+Only upload chats with permission. Telegram and the bot host process the file. Use /offline with the original JSON to keep it on your device."""
 
 PRIVATE_DATA = """The bot host processes private uploads in memory. Your latest recap includes names, words, phrases, activity and speaker changes. It expires after 30 minutes or when replaced, cleared or restarted. Use /clear to erase it.
 

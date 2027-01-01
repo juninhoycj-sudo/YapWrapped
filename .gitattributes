@@ -1,6 +1,6 @@
 * text=auto
 *.py text eol=lf
 *.md text eol=lf
-*.bat -text
+*.bat -text whitespace=cr-at-eol
 *.ttf binary
 *.jpg binary

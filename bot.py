@@ -15,19 +15,18 @@ from urllib.parse import urlencode
 from zipfile import ZipFile
 
 from yapwrapped import cards
-from yapwrapped.activity import InputError, insight_text, period
+from yapwrapped.activity import InputError, insight_text
 from yapwrapped.awards import CARD_SIZE, award_request, award_text
 from yapwrapped.groups import Groups
 from yapwrapped.jobs import RecapQueue
 from yapwrapped.messages import EXPORT, PRIVACY, PUBLIC_PRIVACY, button, details, help_menu, keyboard
-from yapwrapped.stats import LIMIT, analyse, demo
+from yapwrapped.stats import analyse, demo
+from yapwrapped.uploads import analyse_upload
 from yapwrapped.telegram_api import APIError, Telegram, parse_command
 
 RECAP_COMMANDS = {'/album', '/stats', '/insights', '/share', '/save', '/awards', '/cards', '/network', '/language'}
 TESTER_LIMIT = 30
 SESSION_LIMIT = 24
-PUBLIC_LIMIT = 6_000_000
-PUBLIC_MESSAGE_LIMIT = 50_000
 TTL = 1800
 
 
@@ -407,7 +406,7 @@ class Bot:
             return self.api('sendDocument',chat_id=uid,caption='Open this seven-card recap in a desktop browser. Your JSON stays on your device.',
                         files={'document':('YapWrapped.html','text/html',(cards.ROOT/'offline.html').read_bytes())})
         if cmd in ('/export','/wrapped'):
-            return self.say(uid, EXPORT.replace('19 MB', '6 MB, 50,000 messages') if self.public else EXPORT)
+            return self.say(uid, EXPORT)
         if cmd=='/privacy':
             return self.say(uid, PUBLIC_PRIVACY if self.public else PRIVACY)
         doc=m.get('document')
@@ -424,18 +423,7 @@ class Bot:
 
     def prepare(self, doc, cap):
         try:
-            if doc:
-                limit = PUBLIC_LIMIT if self.public else LIMIT
-                if not doc.get('file_name','').lower().endswith('.json') or doc.get('file_size',0)>limit:
-                    raise InputError(f'Choose a single-chat JSON up to {limit // 1_000_000} MB. See /export or /offline.')
-                period(cap)
-                data = json.loads(self.api.download(doc['file_id'], limit))
-                if self.public and isinstance(data, dict) and len(data.get('messages', [])) > PUBLIC_MESSAGE_LIMIT:
-                    raise InputError('Choose an export with up to 50,000 messages or use /offline.')
-                stats = analyse(data, cap)
-                del data
-            else:
-                stats = demo()
+            stats = analyse_upload(self.api, doc, cap) if doc else demo()
         except InputError:
             raise
         except (ValueError, TypeError, KeyError, RecursionError, OverflowError):

@@ -21,7 +21,6 @@ BASE = r'[\U0001F300-\U0001FAFF\u2600-\u27bf\u2b50\u2b55\u231a\u231b\u23f0]\ufe0
 EMOJI = re.compile(r'[\U0001F1E6-\U0001F1FF]{2}|[0-9#*]\ufe0f?\u20e3|' + BASE + r'(?:\u200d' + BASE + r')*')
 LINK = re.compile(r'(?:https?://|www\.|@)\S+', re.I)
 WORD = re.compile(r'[^\W\d_]+')
-LIMIT = 19_000_000
 
 
 def clean(s):
@@ -128,21 +127,30 @@ def _turn_stats(rows, names):
 
 
 def analyse(data, caption='', *, live=False):
-    start, end = period(caption)
     if not isinstance(data, dict) or not isinstance(data.get('messages'), list):
         raise InputError('Choose result.json exported from one chat. Account-wide archives are unsupported.')
+    return analyse_messages(lambda: data['messages'], caption, live=live)
+
+
+def analyse_messages(messages, caption='', *, live=False, max_messages=None, max_senders=None):
+    """Read a fresh iterable per pass so even late bot flags apply to earlier messages."""
+    start, end = period(caption)
     names, rows = {}, []
-    counts, types = Counter(), Counter()
+    counts = Counter()
     night, stickers, voice = Counter(), Counter(), Counter()
     vocabulary = Vocabulary()
-    chars = replies = forwards = ignored = 0
+    chars = replies = forwards = ignored = videos = 0
     habits = defaultdict(Counter)
     block = excluded_ids()
     if not live:
         # Some exports only mark the bot on a subset of its messages.
-        block.update(uid for m in data['messages'] if isinstance(m, dict)
-                     and m.get('type') == 'message' and (uid := sender_id(m)) and bot_sender(m))
-    for m in data['messages']:
+        for m in messages():
+            if isinstance(m, dict) and m.get('type') == 'message' and (uid := sender_id(m)) and bot_sender(m):
+                block.add(uid)
+                if max_senders and len(block) > max_senders:
+                    raise InputError('Too many accounts in this export. Try /offline.')
+    identities = {}
+    for m in messages():
         if not isinstance(m, dict) or m.get('type') != 'message':
             continue
         stamp = m.get('date')
@@ -158,16 +166,22 @@ def analyse(data, caption='', *, live=False):
         if uid in block or (not live and not uid and bot_sender(m)):
             ignored += 1
             continue
+        if max_messages and len(rows) >= max_messages:
+            raise InputError(f'Over {max_messages:,} messages in that period. Add a shorter date range as the caption or use /offline.')
         name = clean(sender_name(m)[:64]) or 'Unknown'
         who = 'id:' + uid if uid else 'name:' + name
+        # Retain one sender string per person across the timeline.
+        who = identities.setdefault(who, who)
         names.setdefault(who, name)
+        if max_senders and len(names) > max_senders:
+            raise InputError(f'Over {max_senders:,} senders. Choose a shorter date range or use /offline.')
         rows.append((t, who))
         counts[who] += 1
         if t.hour < 5:
             night[who] += 1
         kind = m.get('media_type')
-        if isinstance(kind, str):
-            types[kind] += 1
+        if kind in ('video_file', 'video_message', 'video_note'):
+            videos += 1
         if kind == 'sticker':
             stickers[who] += 1
         if kind == 'voice_message':
@@ -180,6 +194,8 @@ def analyse(data, caption='', *, live=False):
             chars += m['_length']
         else:
             text = text_of(m.get('text'))
+            if not text:
+                continue
             flags = tags(text)
             chars += len(text)
             vocabulary.add(text, who)
@@ -204,7 +220,7 @@ def analyse(data, caption='', *, live=False):
     return dict(
         **activity, **turns, **vocabulary.summary(),
         people=len(names), leaders=[(names[k], v) for k, v in counts.most_common(5)],
-        night=night.total(), stickers=stickers.total(), voice=voice.total(), videos=types['video_file'],
+        night=night.total(), stickers=stickers.total(), voice=voice.total(), videos=videos,
         replies=replies, forwards=forwards, chars=chars, ignored=ignored, live=live,
         spotlight=spotlight, awards=highlights(counts, names, habits, active_days),
     )

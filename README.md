@@ -18,7 +18,7 @@ Turn a Telegram conversation into swipeable cards, a conversation map and activi
 ## Start the bot
 
 1. Install Python 3.12. Get your bot token from [BotFather](https://t.me/BotFather). Keep it private.
-2. Double-click **Start-Windows.bat**. It installs Pillow when needed. Paste the token at the hidden terminal prompt. Keep the window open.
+2. Double-click **Start-Windows.bat**. It installs Pillow and the ijson streaming parser when needed. Paste the token at the hidden terminal prompt. Keep the window open.
 3. Open the bot link shown in the terminal. Send your own bot the short pairing code printed there. Only send the pairing code in Telegram.
 4. Send `/demo`. Swipe through the album or send `/cards` for buttons. Share the bot link when ready. Stop polling with Ctrl+C.
 
@@ -28,7 +28,9 @@ On macOS or Linux run `python3 -m venv .venv`, then `.venv/bin/python -m pip ins
 
 In Telegram Desktop, open one chat, select **Export chat history**, deselect media and choose JSON. Only process chats you have permission to use. Account-wide archives are unsupported.
 
-- **Telegram** — Send `result.json` privately to the bot, up to 6 MB and 50,000 entries in public mode or 19 MB in invite mode. Leave the caption empty for all dates, use a year like `2026`, or enter two inclusive dates like `2026-01-01 2026-06-30`. Telegram and the bot host handle the file.
+- **Telegram** — Send `result.json` privately, up to [20 MB per download](https://core.telegram.org/bots/faq#how-do-i-download-files). Public and invite mode use the same limits. Telegram and the bot host handle the file.
+- **Larger exports** — Compress just `result.json` into a standard, unencrypted ZIP. On Windows, right-click the file and choose **Compress to ZIP file**. Send the ZIP up to 20 MB, containing up to 100 MB of JSON. Leave out media files. The bot counts stickers, voice notes, videos and video messages from the metadata in the JSON. If the ZIP is still too large, export a shorter period or open the original JSON with `/offline`.
+- **Dates** — Leave the caption empty for all dates, use a year like `2026`, or enter two inclusive dates like `2026-01-01 2026-06-30`. Up to 300,000 eligible messages from 20,000 senders can be analyzed per selected period. A caption filters the analysis after download, so it cannot shrink the file.
 - **Local** — Run `python bot.py --local "/path/to/result.json" --period 2026`. Omit `--period` for the whole chat. Results go in a new private `local-*` folder. No token is needed. On Windows substitute `.\.venv\Scripts\python.exe` for `python`.
 
 ## Start a group

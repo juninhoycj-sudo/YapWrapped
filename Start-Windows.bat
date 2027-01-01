@@ -7,7 +7,7 @@ if not errorlevel 1 goto check
 python -m venv .venv
 if errorlevel 1 goto failed
 :check
-".venv\Scripts\python.exe" -c "import PIL" >nul 2>&1
+".venv\Scripts\python.exe" -c "import PIL, ijson" >nul 2>&1
 if not errorlevel 1 goto launch
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto failed

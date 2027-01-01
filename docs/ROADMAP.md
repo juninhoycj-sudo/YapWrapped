@@ -7,6 +7,7 @@
 | Surface | What people get | Limit |
 | --- | --- | --- |
 | Public entry | `/start`, fictional demo, local browser tool and Add to a group | Production rollout and live Telegram checks remain unverified. |
+| Large exports | Streaming JSON and single-file ZIP uploads in public and invite mode | 20 MB download, 100 MB of JSON inside a ZIP, 300,000 messages and 20,000 senders in the selected period. |
 | Opt-in groups | Admin `/track`, individual `/join`, `/status`, `/forgetme`, admin `/stop` | Last 30 days of joined members’ events. Earlier pilot groups pause until reset. |
 | Personal stats | Send `/me` in a group for a private 30-day summary and two seven-day counts | Missing observations and recent enrollment can reduce totals. No automatic reminders. |
 | Interaction map | `/network` in a private recap or opted-in group | Up to six people. Links count adjacent speaker switches within five minutes with at least three switches per pair. |

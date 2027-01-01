@@ -6,7 +6,8 @@ from unittest.mock import patch
 from PIL import Image
 from bot import Bot
 from yapwrapped.cards import render, caption, MODES
-from yapwrapped.stats import analyse, InputError, LIMIT
+from yapwrapped.stats import analyse, InputError
+from yapwrapped.uploads import LIMIT
 from yapwrapped.telegram_api import Telegram
 
 
